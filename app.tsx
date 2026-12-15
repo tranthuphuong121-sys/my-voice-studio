@@ -1557,6 +1557,14 @@ function show() {
   if (page === 7)
     return (
       <section>
+        <h3>Phiên bản ứng dụng</h3>
+        <p>
+          Phiên bản hiện tại: <b>{APP_VERSION}</b> — <span>{versionNote}</span>
+        </p>
+        <button onClick={() => void checkLatestVersion()}>
+          Kiểm tra cập nhật
+        </button>
+        <hr />
         <h3>Dữ liệu giọng thật · {p.name}</h3>
         <p>
           Xuất mẫu gốc đã cắt lặng dài 1–20 giây, từ 75 điểm, loại đoạn con,
@@ -1753,6 +1761,58 @@ function express(c) {
     note: null,
   });
 }
+const APP_VERSION = "1.9";
+let versionNote = mobile ? "Chưa kiểm tra (Kết nối PC để đối chiếu)" : "Đang kiểm tra…";
+function cmpVer(a: string, b: string) {
+  let x = a.split(".").map(Number),
+    y = b.split(".").map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    let d = (x[i] || 0) - (y[i] || 0);
+    if (d) return d;
+  }
+  return 0;
+}
+function applyRemoteVersion(remote?: string, via = "") {
+  if (!remote) return;
+  let clean = remote.replace(/\.0$/, "");
+  versionNote =
+    cmpVer(clean, APP_VERSION) > 0
+      ? `Có bản mới ${clean}${via}`
+      : `Đã là bản mới nhất${via}`;
+  draw();
+}
+async function checkLatestVersion() {
+  if (mobile) {
+    if (!host) {
+      versionNote = "Chưa kiểm tra (Kết nối PC để đối chiếu)";
+      draw();
+      return;
+    }
+    try {
+      let r = await studioFetch("/status", new FormData());
+      let info = await r.json();
+      applyRemoteVersion(info.version, " (khớp PC)");
+    } catch {
+      versionNote = "Không kiểm tra được từ PC";
+      draw();
+    }
+    return;
+  }
+  versionNote = "Đang kiểm tra…";
+  draw();
+  try {
+    let r = await fetch(
+      "https://raw.githubusercontent.com/tranthuphuong121-sys/my-voice-studio/main/package.json",
+      { cache: "no-store" },
+    );
+    if (!r.ok) throw Error();
+    let pkg = await r.json();
+    applyRemoteVersion(pkg.version);
+  } catch {
+    versionNote = "Không kiểm tra được (ngoại tuyến)";
+    draw();
+  }
+}
 let pairingEnabled = false;
 function draw() {
   root.render(
@@ -1824,7 +1884,8 @@ function draw() {
         <div className="hero">
           <div>
             <small>
-              MY VOICE STUDIO · 1.9{pendingWrites ? " · ĐANG LƯU" : ""}
+              MY VOICE STUDIO · {APP_VERSION} · {versionNote}
+              {pendingWrites ? " · ĐANG LƯU" : ""}
             </small>
             <h1>{page === 2 ? "Phòng thu của bạn" : menu[page]}</h1>
             <div>
@@ -1873,6 +1934,7 @@ req.onsuccess = () => {
         " MB";
       draw();
     });
+    if (!mobile) void checkLatestVersion();
     if (!mobile && location.hostname === "127.0.0.1")
       fetch("/status")
         .then((r) => r.json())
@@ -3453,6 +3515,7 @@ function Phone() {
       let info = await pair(ip, pin);
       ai = !!info.ready;
       musicReady = !!info.music;
+      applyRemoteVersion(info.version, " (khớp PC)");
       setPin("");
       toggle(false);
       melodyPreview = null;
@@ -3467,7 +3530,9 @@ function Phone() {
   return (
     <div className="phone">
       <div className="row between">
-        <b>{host ? "PC · " + host : "Ngoại tuyến"}</b>
+        <b>
+          {host ? "PC · " + host : "Ngoại tuyến"} · v{APP_VERSION} ({versionNote})
+        </b>
         <button
           disabled={!!mode || !!busy}
           onClick={() => {

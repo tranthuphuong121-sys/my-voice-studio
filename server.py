@@ -22,7 +22,7 @@ def home():
     return FileResponse(Path(__file__).parent/'dist/index.html')
 @app.get('/status')
 def status():
-    return {'pairing':bool(getattr(app.state,'pairing',False)),'music': all(importlib.util.find_spec(m) is not None for m in ('torch','torchaudio','pyworld')), 'ready':all(importlib.util.find_spec(m) is not None for m in ('vieneu','faster_whisper'))}
+    return {'version':'1.9','pairing':bool(getattr(app.state,'pairing',False)),'music': all(importlib.util.find_spec(m) is not None for m in ('torch','torchaudio','pyworld')), 'ready':all(importlib.util.find_spec(m) is not None for m in ('vieneu','faster_whisper'))}
 @app.post('/music/{op}')
 def music(op:str,audio:UploadFile,take:UploadFile|None=None,strength:float=Form(90),shift:float=Form(0),vibrato:float=Form(0),glide:float=Form(20)):
     from singing import read, wavebytes, separate, contour, follow
