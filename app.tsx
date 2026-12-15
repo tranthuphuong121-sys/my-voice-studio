@@ -1799,7 +1799,10 @@ function express(c) {
     note: null,
   });
 }
-const APP_VERSION = "1.9";
+declare const __APP_VERSION__: string;
+declare const __APP_COMMIT__: string;
+const APP_VERSION = typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "1.9";
+const APP_COMMIT = typeof __APP_COMMIT__ !== "undefined" ? __APP_COMMIT__ : "";
 let versionNote = mobile ? "Chưa kiểm tra (Kết nối PC để đối chiếu)" : "Đang kiểm tra…";
 function cmpVer(a: string, b: string) {
   let x = a.split(".").map(Number),
@@ -1812,7 +1815,7 @@ function cmpVer(a: string, b: string) {
 }
 function applyRemoteVersion(remote?: string, via = "") {
   if (!remote) return;
-  let clean = remote.replace(/\.0$/, "");
+  let clean = remote.trim();
   versionNote =
     cmpVer(clean, APP_VERSION) > 0
       ? `Có bản mới ${clean}${via}`
@@ -1840,11 +1843,26 @@ async function checkLatestVersion() {
   draw();
   try {
     let r = await fetch(
+      "https://api.github.com/repos/tranthuphuong121-sys/my-voice-studio/commits/main",
+      { cache: "no-store" },
+    );
+    if (r.ok) {
+      let info = await r.json();
+      let sha = String(info.sha || "");
+      if (sha && APP_COMMIT) {
+        versionNote = sha.startsWith(APP_COMMIT)
+          ? "Đã là bản mới nhất"
+          : `Có bản mới (${sha.slice(0, 7)})`;
+        draw();
+        return;
+      }
+    }
+    let pr = await fetch(
       "https://raw.githubusercontent.com/tranthuphuong121-sys/my-voice-studio/main/package.json",
       { cache: "no-store" },
     );
-    if (!r.ok) throw Error();
-    let pkg = await r.json();
+    if (!pr.ok) throw Error();
+    let pkg = await pr.json();
     applyRemoteVersion(pkg.version);
   } catch {
     versionNote = "Không kiểm tra được (ngoại tuyến)";

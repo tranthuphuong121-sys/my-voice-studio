@@ -6,7 +6,14 @@ from threading import Lock
 import os
 os.environ.setdefault('HF_HUB_DISABLE_XET','1')
 os.environ.setdefault('HF_HUB_DOWNLOAD_TIMEOUT','90')
-import tempfile, webbrowser, threading, importlib.util
+import tempfile, webbrowser, threading, importlib.util, subprocess
+
+def app_version():
+    try:
+        n=subprocess.check_output(['git','rev-list','--count','HEAD'],cwd=Path(__file__).parent,text=True,stderr=subprocess.DEVNULL).strip()
+        if n:return f'1.9.{n}'
+    except Exception:pass
+    return '1.9'
 
 app=FastAPI(docs_url=None,redoc_url=None)
 app.add_middleware(TrustedHostMiddleware,allowed_hosts=['127.0.0.1'])
@@ -22,7 +29,7 @@ def home():
     return FileResponse(Path(__file__).parent/'dist/index.html')
 @app.get('/status')
 def status():
-    return {'version':'1.9','pairing':bool(getattr(app.state,'pairing',False)),'music': all(importlib.util.find_spec(m) is not None for m in ('torch','torchaudio','pyworld')), 'ready':all(importlib.util.find_spec(m) is not None for m in ('vieneu','faster_whisper'))}
+    return {'version':app_version(),'pairing':bool(getattr(app.state,'pairing',False)),'music': all(importlib.util.find_spec(m) is not None for m in ('torch','torchaudio','pyworld')), 'ready':all(importlib.util.find_spec(m) is not None for m in ('vieneu','faster_whisper'))}
 @app.post('/music/{op}')
 def music(op:str,audio:UploadFile,take:UploadFile|None=None,strength:float=Form(90),shift:float=Form(0),vibrato:float=Form(0),glide:float=Form(20)):
     from singing import read, wavebytes, separate, contour, follow

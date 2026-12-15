@@ -11,6 +11,17 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set dynamic version in AndroidManifest
+        run: |
+          COUNT=$(git rev-list --count HEAD)
+          VER="1.9.${COUNT}"
+          CODE=$((19 + COUNT))
+          sed -i "s/android:versionCode=\"[^\"]*\"/android:versionCode=\"${CODE}\"/" android/AndroidManifest.xml
+          sed -i "s/android:versionName=\"[^\"]*\"/android:versionName=\"${VER}\"/" android/AndroidManifest.xml
+          echo "APP_VER=${VER}" >> "$GITHUB_ENV"
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
