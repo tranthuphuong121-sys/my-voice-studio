@@ -1,0 +1,15 @@
+{
+  "synth_model": "acestep-v15-turbo-Q4_K_M.gguf",
+  "caption": "Vietnamese V-pop, clear expressive female vocals in Vietnamese, bright pop guitars, punchy drums, sparkling synths, melodic bass, uplifting chorus, polished studio mix",
+  "lyrics": "[Verse]\nBàn tay bé xinh nắm tay mẹ\nMình đi qua phố đón nắng về\nTiếng cười con trong veo như gió\nMang cả mùa xuân đến bên nhà\n\n[Chorus]\nNhà mình ơi thương nhau mãi nhé\nDù đi thật xa vẫn quay về\nNhà mình ơi bên nhau như thế\nMỗi ngày là một ngày vui",
+  "bpm": 110,
+  "duration": 32,
+  "keyscale": "C major",
+  "timesignature": "4",
+  "vocal_language": "vi",
+  "inference_steps": 8,
+  "guidance_scale": 1.0,
+  "shift": 3.0,
+  "seed": 615,
+  "output_format": "wav16"
+}

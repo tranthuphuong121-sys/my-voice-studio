@@ -1,0 +1,6 @@
+-r requirements.txt
+pyworld-prebuilt==0.3.6.post1
+scipy
+
+cryptography>=42
+httpx

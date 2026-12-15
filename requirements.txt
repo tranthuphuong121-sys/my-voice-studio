@@ -1,0 +1,7 @@
+fastapi
+uvicorn
+python-multipart
+vieneu==3.8.7
+faster-whisper==1.2.1
+soundfile
+soxr

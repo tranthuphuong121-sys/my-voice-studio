@@ -1,0 +1,10 @@
+.venv/
+node_modules/
+__pycache__/
+*.pyc
+*.pyo
+ace-src/
+engine/
+models/
+.DS_Store
+Thumbs.db
