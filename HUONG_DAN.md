@@ -1,8 +1,8 @@
-# My Voice Studio • Bản thử nghiệm 1.8
+# My Voice Studio • Hướng dẫn sử dụng
 
 ## Dùng ngay trên điện thoại hoặc máy tính
 
-Sao lưu cả nhà trước khi cập nhật. Android dùng APK 1.8 cùng chữ ký thử nghiệm 1.7. Giữ ứng dụng cũ nếu cài đè bị từ chối. Windows giải nén toàn bộ, mở MoStudio.bat. Nếu đổi đường dẫn hoặc trình duyệt, kho cũ có thể không hiện, hãy nhập lại bản sao lưu. Không có đồng bộ tự động giữa hai thiết bị.
+Sao lưu cả nhà trước khi cập nhật. Android tải bản mới nhất từ [GitHub Actions](https://github.com/tranthuphuong121-sys/my-voice-studio/actions): mở lượt Build Android APK thành công gần nhất trên main, tải MyVoiceStudio_1.9-apk ở mục Artifacts rồi giải nén để lấy APK. Giữ ứng dụng cũ nếu cài đè bị từ chối. Windows giải nén toàn bộ, mở MoStudio.bat. Nếu đổi đường dẫn hoặc trình duyệt, kho cũ có thể không hiện, hãy nhập lại bản sao lưu. Không có đồng bộ tự động giữa hai thiết bị.
 
 1. Vào Giai điệu → Chọn màu nhạc. Chọn phong cách rồi bấm Nghe đệm 4 ô nhịp. Mẫu minh họa dùng chung 16 nốt, đổi phong cách sẽ đặt nhịp gợi ý. Có thể chỉnh BPM.
 2. Muốn giữ giọng mình, thu lời theo hướng dẫn bên dưới. Trong Đọc lời thành bài hát, chọn mẫu → Gợi ý nốt → kiểm tra từng chữ. Chọn Phong cách đệm, nhịp, âm lượng rồi nhấn Tạo bài hát.
@@ -32,7 +32,7 @@ Kiểm thử sau khi build bằng npm ci và npm run build. Chạy python test_a
 
 ## 1.6 · Android + Windows
 
-**Android 10 trở lên** — Tải MyVoiceStudio_1.8.apk về điện thoại, mở bằng trình quản lý tệp và cài nếu tin cậy nguồn. Đây là APK thử nghiệm ký riêng, chưa phát hành trên Google Play. Chỉ cấp quyền micro khi dùng ghi âm. Nếu thiết bị chặn cài đặt, không tắt các cơ chế bảo vệ. Có thể dùng dist/index.html trong Chrome cho phần cơ bản. Chức năng Kết nối PC dành cho APK.
+**Android 10 trở lên** — Tải và giải nén APK từ GitHub Actions như hướng dẫn ở đầu trang, mở bằng trình quản lý tệp và cài nếu tin cậy nguồn. Đây là APK thử nghiệm ký riêng, chưa phát hành trên Google Play. Chỉ cấp quyền micro khi dùng ghi âm. Nếu thiết bị chặn cài đặt, không tắt các cơ chế bảo vệ. Có thể dùng dist/index.html trong Chrome cho phần cơ bản. Chức năng Kết nối PC dành cho APK.
 
 **Ngoại tuyến** — Mở app, chọn Thu âm. Nhập “Mẹ yêu con”, bấm micro và đọc từng tiếng, nghỉ khoảng nửa giây giữa hai tiếng. Dừng và lưu. Chọn Giai điệu → Đọc lời thành bài hát → chọn mẫu → Gợi ý nốt → Tạo bài hát. Ứng dụng phát hiện khoảng nghỉ và gán nhãn theo thứ tự. Số khoảng có tiếng phải khớp số tiếng trong tên. Nếu hụt âm, chỉnh mốc hoặc thu lại. Thu gần micro vừa phải, trong phòng yên tĩnh. Không cần Internet. Chế độ này chỉ dịch cao độ ước lượng, chỉnh thời lượng và thêm nhạc đệm cơ bản. Sai nốt hoặc rè có thể xảy ra. Các công cụ AI nặng cần máy tính.
 
