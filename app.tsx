@@ -1563,14 +1563,6 @@ function show() {
   if (page === 7)
     return (
       <section>
-        <h3>Phiên bản ứng dụng</h3>
-        <p>
-          Phiên bản hiện tại: <b>{APP_VERSION}</b> — <span>{versionNote}</span>
-        </p>
-        <button onClick={() => void checkLatestVersion()}>
-          Kiểm tra cập nhật
-        </button>
-        <hr />
         <h3>Dữ liệu giọng thật · {p.name}</h3>
         <p>
           Xuất mẫu gốc đã cắt lặng dài 1–20 giây, từ 75 điểm, loại đoạn con,
@@ -1660,6 +1652,14 @@ function show() {
     );
   return (
     <section>
+      <h3>Phiên bản ứng dụng</h3>
+      <p>
+        Phiên bản hiện tại: <b>{APP_VERSION}</b> — <span>{versionNote}</span>
+      </p>
+      <button onClick={() => void checkLatestVersion()}>
+        Kiểm tra cập nhật
+      </button>
+      <hr />
       <h3>Âm thanh WAV · PCM 16-bit mono</h3>
       <select
         value={quality}
