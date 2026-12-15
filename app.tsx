@@ -3223,11 +3223,86 @@ function wordPitch(a, o) {
 }
 let melodyPreview: any = null;
 function readPanel() {
-  const m =
-    j.readSong || (j.readSong = { id: "", bpm: 118, depth: 13, rows: [] });
+  const bankMode = j.readSongMode === "samples";
+  const m = bankMode
+    ? (j.wordSong ||= { mode: "samples", lyrics: "", id: "", bpm: 118, depth: 0, rows: [] })
+    : (j.readSong ||= { id: "", bpm: 118, depth: 13, rows: [] });
   m.style ??= 0;
   m.level ??= 80;
-  const take = getSample(m.id);
+  const take = bankMode ? null : getSample(m.id);
+  const samples = p.samples.filter(s =>
+    s.blob && !s.source?.startsWith("Nhạc") &&
+    s.end - s.start >= 0.15 && s.end - s.start <= 30);
+  const key = (v: string) => v.normalize("NFC").toLocaleLowerCase("vi").trim();
+  const words = (v: string) => v.normalize("NFC").match(/[\p{L}\p{M}\p{N}]+/gu) || [];
+  const sampleFor = (id: string) => samples.find(s => s.id === id);
+  const missing = bankMode && m.rows.some(w => !sampleFor(w.sampleId));
+  function mapWords() {
+    const tokens = words(m.lyrics);
+    if (tokens.length < 1 || tokens.length > 64)
+      throw Error("Nhập từ 1 đến 64 tiếng cho mỗi đoạn.");
+    const tune = [60, 62, 64, 67, 64, 65, 62, 60];
+    delete m.guideLabel;
+    m.rows = tokens.map((name, i) => {
+      const matches = samples.filter(s => key(s.name) === key(name));
+      const sample = matches.length === 1 ? matches[0] : null;
+      return { name, sampleId: sample?.id || "", start: 0, end: 0,
+        note: tune[i % tune.length] - (sample?.hz && sample.hz < 165 ? 12 : 0),
+        beats: i === tokens.length - 1 ? 1.5 : 1 };
+    });
+    modify();
+  }
+  async function applyGuide(file: File) {
+    if (!m.rows.length) throw Error("Ghép lời trước, rồi chọn tệp giai điệu mẫu.");
+    if (file.size > 24 * 1024 * 1024) throw Error("Chọn tệp mẫu dưới 24 MB.");
+    const x = await decode(file);
+    if (x.length > rate * 30) throw Error("Cắt giai điệu mẫu xuống tối đa 30 giây.");
+    const notes = gaps(x, "");
+    if (notes.length !== m.rows.length)
+      throw Error(`Tìm thấy ${notes.length} nốt cho ${m.rows.length} tiếng. Thử bản ngân nga hoặc nhạc cụ một nốt mỗi tiếng, có khoảng nghỉ giữa các nốt.`);
+    const beatOptions = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4];
+    const rows = notes.map((event, i) => {
+      const duration = event.end - event.start;
+      const readings = [];
+      for (const fraction of [0.3, 0.5, 0.7]) {
+        const at = Math.max(0, Math.round((event.start + duration * fraction - 0.025) * rate));
+        const hz = pitch(x.subarray(at, at + 2400));
+        if (hz >= 70 && hz < 700) readings.push(hz);
+      }
+      readings.sort((a, b) => a - b);
+      const hz = readings[Math.floor(readings.length / 2)];
+      const midi = Math.round(69 + 12 * Math.log2(hz / 440));
+      if (!Number.isFinite(midi) || midi < 40 || midi > 84)
+        throw Error("Không đo được nốt trong quãng hỗ trợ cho “" + m.rows[i].name + "”.");
+      const spacing = i + 1 < notes.length ? notes[i + 1].start - event.start : duration;
+      const ideal = spacing * m.bpm / 60;
+      const beats = beatOptions.reduce((a, b) => Math.abs(b - ideal) < Math.abs(a - ideal) ? b : a);
+      return { ...m.rows[i], note: midi, beats };
+    });
+    m.rows = rows;
+    m.guideLabel = file.name;
+    modify();
+  }
+  async function bankAudio() {
+    const parts: Float32Array[] = [], score = [];
+    const decoded = new Map<string, Float32Array>();
+    let n = 0;
+    for (const row of m.rows) {
+      const sample = sampleFor(row.sampleId);
+      if (!sample) throw Error("Chọn mẫu thu cho “" + row.name + "”.");
+      let a = decoded.get(sample.id);
+      if (!a) { a = await region(sample, sample); decoded.set(sample.id, a); }
+      if (a.length < rate * 0.15) throw Error("Mẫu quá ngắn: “" + row.name + "”.");
+      if (n + a.length > rate * 60) throw Error("Chia câu thành các đoạn có tổng âm thanh gốc dưới 60 giây.");
+      score.push({ ...row, start: n / rate, end: (n + a.length) / rate });
+      n += a.length;
+      parts.push(a);
+    }
+    const x = new Float32Array(n);
+    let pos = 0;
+    for (const a of parts) { x.set(a, pos); pos += a.length; }
+    return { x, score };
+  }
   const preview =
     melodyPreview?.project === j && melodyPreview.score === JSON.stringify(m)
       ? melodyPreview
@@ -3246,6 +3321,21 @@ function readPanel() {
         await play(melodyPreview.mix);
         return;
       }
+    }
+    if (bankMode) {
+      if (!m.rows.length || missing) throw Error("Chọn mẫu cho từng tiếng trước khi tạo bài.");
+      if (!consent()) return;
+      stop();
+      busy = "Đang ghép mẫu và dựng giai điệu trên thiết bị…";
+      draw();
+      const { x, score } = await bankAudio();
+      melodyPreview = {
+        project: j, score: JSON.stringify(m),
+        ...(await offlineSong(x, { ...m, rows: score })),
+      };
+      await remix(melodyPreview, m);
+      await play(melodyPreview.mix);
+      return;
     }
     if (!take || !consent()) return;
     stop();
@@ -3327,6 +3417,30 @@ function readPanel() {
     <section className="readpanel">
       <small>PHÒNG HÁT · 1.9</small>
       <h2>Đọc lời thành bài hát</h2>
+      <div className="grid">
+        <button aria-pressed={!bankMode} onClick={() => { stop(); j.readSongMode = "take"; modify(); }}>
+          Thu cả câu
+        </button>
+        <button aria-pressed={bankMode} onClick={() => { stop(); j.readSongMode = "samples"; modify(); }}>
+          Ghép chữ đã thu
+        </button>
+      </div>
+      {bankMode ? <>
+        <p>Nhập lời theo thứ tự muốn hát. Mẫu trùng đúng tên và dấu sẽ tự ghép. Nếu có nhiều mẫu trùng tên, chọn bản Phương muốn dùng. Các bản thu gốc giữ nguyên.</p>
+        <textarea aria-label="Lời bài hát từ mẫu thu" defaultValue={m.lyrics}
+          onChange={e => { m.lyrics = e.target.value; m.rows = []; delete m.guideLabel; melodyPreview = null; draw(); }} />
+        <button onClick={() => job(async () => mapWords())}>Ghép theo lời</button>
+        {!!m.rows.length && <>
+          <label>Giai điệu mẫu (tùy chọn)
+            <input type="file" accept="audio/*,.wav,.mp3,.m4a" aria-label="Tải giai điệu mẫu"
+              onChange={e => { const f = e.target.files?.[0]; e.target.value = ""; if (f) job(() => applyGuide(f)); }} />
+          </label>
+          <p>Mỗi tiếng dùng một nốt. Nên dùng đoạn ngân nga hoặc nhạc cụ có nốt tách rõ. Không lấy nhạc nền hay giọng hát từ tệp mẫu.</p>
+          {m.guideLabel && <p>Đã lấy nốt từ: {m.guideLabel}. Nghe và chỉnh lại nếu cần.</p>}
+        </>}
+
+        {missing && <p role="status">Còn tiếng chưa chọn mẫu thu. Kiểm tra danh sách trước khi tạo bài.</p>}
+      </> : <>
       <p>
         Thu một câu rõ tiếng, không nhạc nền. Mỗi tiếng được gợi ý một nốt. Kiểm
         tra điểm cắt rồi đổi nốt theo giai điệu bạn muốn.
@@ -3379,7 +3493,8 @@ function readPanel() {
           </button>
         </>
       )}
-      {!!take && !!m.rows.length && (
+      </>}
+      {(bankMode || !!take) && !!m.rows.length && (
         <>
           <div className="grid">
             <label>
@@ -3407,28 +3522,42 @@ function readPanel() {
           <button onClick={() => adjust(-1)}>Hạ ½ cung</button>
           <button onClick={() => adjust(1)}>Nâng ½ cung</button>
           <p>
-            Chạm chữ để nghe đoạn gốc. Mở “Mốc cắt” nếu hụt chữ. Sửa nhãn không
-            đổi âm thanh.
+            {bankMode
+              ? "Chọn mẫu thu, nốt và độ dài cho từng tiếng. Chạm vào chữ để nghe mẫu gốc."
+              : "Chạm chữ để nghe đoạn gốc. Mở “Mốc cắt” nếu hụt chữ. Sửa nhãn không đổi âm thanh."}
           </p>
           {m.rows.map((w, i) => (
             <div className="syllable" key={i}>
               <button
+                disabled={bankMode && !sampleFor(w.sampleId)}
                 onClick={() =>
-                  job(async () =>
-                    play(
+                  job(async () => {
+                    if (bankMode) {
+                      const sample = sampleFor(w.sampleId);
+                      if (sample) await play(wav(await region(sample, sample)));
+                      return;
+                    }
+                    await play(
                       wav(
                         (await region(take, take)).slice(
                           Math.round(w.start * rate),
                           Math.round(w.end * rate),
                         ),
                       ),
-                    ),
-                  )
+                    );
+                  })
                 }
               >
                 <Play />
                 {w.name}
               </button>
+              {bankMode && <label>Mẫu thu cho {w.name}
+                <select aria-label={`Mẫu thu ${i + 1}: ${w.name}`} value={w.sampleId}
+                  onChange={e => { w.sampleId = e.target.value; modify(); }}>
+                  <option value="">Chọn mẫu thu</option>
+                  {samples.map(s => <option key={s.id} value={s.id}>{s.name} · {(s.end - s.start).toFixed(1)} giây</option>)}
+                </select>
+              </label>}
               <select
                 aria-label={"Nốt " + w.name}
                 value={w.note}
@@ -3457,7 +3586,7 @@ function readPanel() {
                   </option>
                 ))}
               </select>
-              <details>
+              {!bankMode && <details>
                 <summary>Mốc cắt</summary>
                 <input
                   value={w.name}
@@ -3482,7 +3611,7 @@ function readPanel() {
                     />
                   </label>
                 ))}
-              </details>
+              </details>}
               {preview && (
                 <small>
                   {preview.report[i].error == null
@@ -3492,7 +3621,7 @@ function readPanel() {
               )}
             </div>
           ))}
-          <button className="primary" onClick={() => job(() => run(false))}>
+          <button className="primary" disabled={!!missing} onClick={() => job(() => run(false))}>
             Tạo bài hát
           </button>
           {preview && (
