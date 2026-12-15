@@ -18,5 +18,5 @@ fi
 "$B/d8" --min-api 29 --lib "$J" --output "$work" "$work"/classes/vn/may/voicestudio/*.class
 (cd "$work";zip -q -0 unsigned.apk classes.dex)
 "$B/zipalign" -f 4 "$work/unsigned.apk" "$work/aligned.apk"
-"$B/apksigner" sign --ks "$KEYSTORE" --ks-pass env:KS_PASS --out MyVoiceStudio_1.8.apk "$work/aligned.apk"
-"$B/apksigner" verify --verbose MyVoiceStudio_1.8.apk
+"$B/apksigner" sign --ks "$KEYSTORE" --ks-pass env:KS_PASS --out MyVoiceStudio_1.9.apk "$work/aligned.apk"
+"$B/apksigner" verify --verbose MyVoiceStudio_1.9.apk

@@ -91,7 +91,7 @@ if __name__=='__main__':
         if server.started:break
         time.sleep(.05)
     if not server.started:raise SystemExit("Khong mo duoc cong 8766.")
-    print("\nMY VOICE STUDIO 1.8   |   Wi-Fi")
+    print("\nMY VOICE STUDIO 1.9   |   Wi-Fi")
     print("IP may tinh:",ip)
     print("Ma ghep noi:",'-'.join(secret[i:i+5] for i in range(0,len(secret),5)))
     print("Khong chia se ma. Dong cua so nay de ngat ket noi.\n")

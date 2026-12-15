@@ -51,12 +51,12 @@ jobs:
             echo "KS_PASS=mvs18build" >> "$GITHUB_ENV"
           fi
 
-      - name: Build & sign MyVoiceStudio_1.8.apk
+      - name: Build & sign MyVoiceStudio_1.9.apk
         run: bash android/build.sh
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MyVoiceStudio_1.8-apk
-          path: MyVoiceStudio_1.8.apk
+          name: MyVoiceStudio_1.9-apk
+          path: MyVoiceStudio_1.9.apk
           retention-days: 30

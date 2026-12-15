@@ -1824,7 +1824,7 @@ function draw() {
         <div className="hero">
           <div>
             <small>
-              MY VOICE STUDIO · 1.8{pendingWrites ? " · ĐANG LƯU" : ""}
+              MY VOICE STUDIO · 1.9{pendingWrites ? " · ĐANG LƯU" : ""}
             </small>
             <h1>{page === 2 ? "Phòng thu của bạn" : menu[page]}</h1>
             <div>
@@ -3193,7 +3193,7 @@ function readPanel() {
   }
   return (
     <section className="readpanel">
-      <small>PHÒNG HÁT · 1.8</small>
+      <small>PHÒNG HÁT · 1.9</small>
       <h2>Đọc lời thành bài hát</h2>
       <p>
         Thu một câu rõ tiếng, không nhạc nền. Mỗi tiếng được gợi ý một nốt. Kiểm
@@ -3616,7 +3616,7 @@ function composerPanel() {
     if (!r.ok)
       throw Error(
         (await r.json().catch(() => ({}))).detail ||
-          "Hãy cập nhật máy chủ lên 1.8.",
+          "Hãy cập nhật máy chủ lên 1.9.",
       );
     const blob = await r.blob();
     const duration = (
