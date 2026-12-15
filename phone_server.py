@@ -11,7 +11,7 @@ key=os.urandom(16)
 secret=base64.b32encode(key).decode().rstrip('=')
 cipher=AESGCM(key)
 seen=set()
-routes={'/song/create','/status','/words','/speak','/music/split','/music/pitch','/music/follow','/melody/render'}
+routes={'/song/create','/status','/words','/speak','/music/split','/music/pitch','/music/follow','/melody/render','/sync/pull'}
 headers={'Access-Control-Allow-Origin':'http://127.0.0.1:8764','Access-Control-Allow-Methods':'POST, OPTIONS',
          'Access-Control-Allow-Headers':'Content-Type','Access-Control-Allow-Private-Network':'true','Cache-Control':'no-store'}
 gate=asyncio.Semaphore(2)
@@ -47,6 +47,24 @@ async def receive(request:Request):
 
 # Served exclusively by the loopback studio. Never expose this route through the LAN relay.
 pair_ip=None
+sync_zip=b''
+
+@studio.post('/sync/push')
+async def sync_push(request:Request):
+    global sync_zip
+    if request.client.host not in ('127.0.0.1','::1'):
+        raise HTTPException(403)
+    raw=await request.body()
+    if len(raw)>67000000:
+        raise HTTPException(413)
+    sync_zip=raw
+    return {'ok':True,'bytes':len(raw)}
+
+@studio.post('/sync/pull')
+def sync_pull():
+    if not sync_zip:
+        return Response(status_code=204,headers={'Cache-Control':'no-store'})
+    return Response(sync_zip,media_type='application/zip',headers={'Cache-Control':'no-store'})
 
 @studio.post('/pair/qr')
 def local_qr(request:Request):

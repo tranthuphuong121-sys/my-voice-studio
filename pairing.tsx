@@ -3,7 +3,7 @@ import QRCode from "qrcode";
 import jsQR from "jsqr";
 import { Camera, QrCode } from "lucide-react";
 
-export function ComputerQR() {
+export function ComputerQR({ onReveal }: { onReveal?: () => Promise<void> | void }) {
   const [image, setImage] = useState("");
   const [remaining, timer] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -31,6 +31,7 @@ export function ComputerQR() {
   async function reveal() {
     setLoading(true);
     try {
+      await onReveal?.();
       let r = await fetch("/pair/qr", {
         method: "POST",
         cache: "no-store",

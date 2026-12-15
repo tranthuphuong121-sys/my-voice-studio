@@ -40,6 +40,7 @@ import {
   Scissors,
   Cloud,
   Check,
+  Sparkles,
 } from "lucide-react";
 import { zipSync, unzipSync, strToU8, strFromU8 } from "fflate";
 import { gaps, rate, wav, decode, inspect, edit, join, pitch } from "./audio";
@@ -70,6 +71,7 @@ let db,
   word = "Mẹ",
   mood = "Dịu dàng",
   auto = true,
+  autoEmotions = true,
   count = false,
   queue = [],
   draft: any,
@@ -175,13 +177,17 @@ function change() {
   undos = [];
   redos = [];
   draft = p.draft || null;
-  mood = draft?.mood || "Dịu dàng";
+  mood = draft?.mood || p.turn?.mood || "Dịu dàng";
   base = null;
   cuts = [];
   filter = "";
   ref = refs().find((a) => a.id === p.refId)?.id || "";
-  queue = plan();
-  word = draft?.label || queue[0] || "";
+  group =
+    p.turn?.group && (p.turn.group === "Của tôi" || lists[p.turn.group])
+      ? p.turn.group
+      : "Gia đình";
+  queue = Array.isArray(p.turn?.queue) ? p.turn.queue : plan();
+  word = draft?.label ?? p.turn?.word ?? (queue[0] || "");
 }
 let pendingWrites = 0;
 window.addEventListener("beforeunload", (event) => {
@@ -196,6 +202,7 @@ function save() {
     draft.mood = mood;
   }
   p.draft = draft;
+  p.turn = { group, word, mood, queue };
   let tx = db.transaction("local", "readwrite");
   tx.objectStore("local").put(data, "v1");
   pendingWrites++;
@@ -397,7 +404,7 @@ async function record() {
 function next() {
   queue = queue.filter((t) => key(t) !== key(word));
   word = queue[0] || "";
-  draw();
+  update();
 }
 function accept() {
   if (!key(word)) return alert("Nhập nội dung bản ghi.");
@@ -415,6 +422,7 @@ function accept() {
     page = 4;
   } else if (auto) next();
   update();
+  if (autoEmotions && !generated) void expandEmotions(a);
 }
 function note(n) {
   return (
@@ -791,6 +799,7 @@ function show() {
                 group = g;
                 queue = plan();
                 word = queue[0];
+                save();
                 go(2);
               }}
             >
@@ -883,7 +892,7 @@ function show() {
                 group = e.target.value;
                 queue = plan();
                 word = queue[0] || "";
-                draw();
+                update();
               }}
             >
               {options([...Object.keys(lists), "Của tôi"])}
@@ -903,12 +912,13 @@ function show() {
               word = e.target.value;
               draw();
             }}
+            onBlur={() => save()}
           />
           <select
             value={mood}
             onChange={(e) => {
               mood = e.target.value;
-              draw();
+              update();
             }}
           >
             {options(emotions)}
@@ -1026,7 +1036,7 @@ function show() {
                 disabled={!!mode}
                 onClick={() => {
                   word = t;
-                  draw();
+                  update();
                 }}
               >
                 {t}
@@ -1093,6 +1103,18 @@ function show() {
                 }}
               />{" "}
               Tự chuyển sau khi lưu
+            </label>
+            <br />
+            <label>
+              <input
+                type="checkbox"
+                checked={autoEmotions}
+                onChange={() => {
+                  autoEmotions = !autoEmotions;
+                  draw();
+                }}
+              />{" "}
+              Tự đẩy các cung bậc cảm xúc
             </label>
           </section>
         </div>
@@ -1227,6 +1249,12 @@ function show() {
               <button onClick={() => job(() => splitGaps(a))}>
                 Tách theo khoảng nghỉ
               </button>
+              {human(a) && (
+                <button onClick={() => job(() => expandEmotions(a))}>
+                  <Sparkles />
+                  Đẩy cung bậc cảm xúc
+                </button>
+              )}
               {ai && (
                 <button onClick={() => job(() => api("words", a))}>
                   Tách từ AI
@@ -1643,34 +1671,81 @@ function show() {
     </section>
   );
 }
+const coreEmotions = [
+  "Vui vẻ",
+  "Dịu dàng",
+  "Yêu thương",
+  "Hạnh phúc",
+  "Phấn khích",
+  "Buồn",
+  "Nghẹn ngào",
+  "Tức giận",
+  "Ngạc nhiên",
+  "Lo lắng",
+  "Thì thầm",
+  "Nghiêm túc",
+];
+function emotionPreset(emotion) {
+  let i = emotions.indexOf(emotion);
+  return (
+    [
+      [0, 0, 0],
+      [-0.15, -1, -0.12],
+      [0.14, 2, 0.12],
+      [-0.18, 1, 0],
+      [-0.12, 0.8, -0.08],
+      [-0.22, -0.5, 0],
+      [0.15, 2, 0.15],
+      [0.23, 3, 0.2],
+      [-0.25, -2, -0.15],
+      [-0.28, -1, -0.1],
+      [0.16, 1, 0.3],
+      [-0.08, -1.5, 0.1],
+      [0.1, 3, 0.1],
+      [0.12, 0.8, -0.1],
+      [0.18, 1, 0.05],
+      [0.06, 1.8, 0.05],
+      [-0.1, -1, -0.5],
+      [-0.1, 0.3, 0],
+      [-0.18, 0.5, 0],
+      [-0.3, -1, -0.2],
+      [0.05, 1, 0.12],
+      [-0.02, 0, 0.05],
+      [0, 0, 0],
+    ][i] || [0, 0, 0]
+  );
+}
+async function expandEmotions(a, list = coreEmotions) {
+  let pcm = await decode(a.blob),
+    lo = Math.max(0, Math.round((a.start || 0) * rate)),
+    hi = Math.min(pcm.length, Math.round((a.end || a.dur) * rate)),
+    clip = hi > lo + 1200 ? pcm.subarray(lo, hi) : pcm,
+    created = 0;
+  for (let emo of list) {
+    if (
+      emo === a.mood ||
+      p.samples.some((x) => key(x.name) === key(a.name) && x.mood === emo)
+    )
+      continue;
+    let [s, h, g] = emotionPreset(emo),
+      out = edit(clip, { speed: 1 + s, pitch: h, vol: 1 + g }),
+      info = inspect(out);
+    p.samples.push({
+      ...info,
+      id: uid(),
+      name: a.name,
+      mood: emo,
+      source: "Cảm xúc · AI",
+      time: Date.now(),
+      blob: wav(out),
+    });
+    created++;
+  }
+  if (created) update();
+}
 function express(c) {
-  let i = emotions.indexOf(c.emotion),
-    v = c.strength / 100;
-  let [s, h, g] = [
-    [0, 0, 0],
-    [-0.15, -1, -0.12],
-    [0.14, 2, 0.12],
-    [-0.18, 1, 0],
-    [-0.12, 0.8, -0.08],
-    [-0.22, -0.5, 0],
-    [0.15, 2, 0.15],
-    [0.23, 3, 0.2],
-    [-0.25, -2, -0.15],
-    [-0.28, -1, -0.1],
-    [0.16, 1, 0.3],
-    [-0.08, -1.5, 0.1],
-    [0.1, 3, 0.1],
-    [0.12, 0.8, -0.1],
-    [0.18, 1, 0.05],
-    [0.06, 1.8, 0.05],
-    [-0.1, -1, -0.5],
-    [-0.1, 0.3, 0],
-    [-0.18, 0.5, 0],
-    [-0.3, -1, -0.2],
-    [0.05, 1, 0.12],
-    [-0.02, 0, 0.05],
-    [0, 0, 0],
-  ][i];
+  let v = c.strength / 100,
+    [s, h, g] = emotionPreset(c.emotion);
   Object.assign(c, {
     speed: 1 + s * v,
     pitch: h * v,
@@ -1745,7 +1820,7 @@ function draw() {
         </header>
         {dirty && <p role="alert">Lỗi lưu. Hãy sao lưu ZIP.</p>}
         {mobile && <Phone />}
-        {!mobile && pairingEnabled && <ComputerQR />}
+        {!mobile && pairingEnabled && <ComputerQR onReveal={syncPush} />}
         <div className="hero">
           <div>
             <small>
@@ -1836,6 +1911,35 @@ async function mayPack(people) {
   }
   files["family.json"] = strToU8(JSON.stringify(manifest));
   return zipSync(files, { level: 0 });
+}
+async function syncPush() {
+  try {
+    let packed = await mayPack(data.people);
+    if (packed.byteLength > 66000000) return;
+    await fetch("/sync/push", {
+      method: "POST",
+      headers: { "X-Studio": "local" },
+      body: new Blob([packed as any], { type: "application/zip" }),
+    });
+  } catch {}
+}
+async function syncFromPC(ask = true) {
+  let r = await studioFetch("/sync/pull", new FormData());
+  if (r.status === 204) {
+    if (!ask) alert("Máy tính chưa có dữ liệu đồng bộ. Hãy bấm Hiện mã QR trên PC trước.");
+    return;
+  }
+  if (!r.ok) throw Error("Không tải được dữ liệu từ PC.");
+  let bytes = new Uint8Array(await r.arrayBuffer());
+  if (!bytes.byteLength) return;
+  if (ask && !confirm("Đã kết nối PC! Đồng bộ hồ sơ và giọng thu từ máy tính sang điện thoại?"))
+    return;
+  let empty = data.people.length === 1 && !data.people[0].samples.length;
+  let added = mayUnpack(bytes, empty ? [] : data.people);
+  if (empty) data.people = added;
+  else data.people.unshift(...added);
+  change();
+  update();
 }
 async function mayBackup() {
   if (
@@ -3352,6 +3456,7 @@ function Phone() {
       setPin("");
       toggle(false);
       melodyPreview = null;
+      await syncFromPC(true);
     } catch (e) {
       alert(e.message);
     } finally {
@@ -3381,9 +3486,17 @@ function Phone() {
         </button>
       </div>
       {host && (
-        <small>
-          Chỉ tác vụ AI gửi dữ liệu đã chọn đến máy tính. Kho mẫu vẫn ở đây.
-        </small>
+        <div className="row between">
+          <small>
+            Chỉ tác vụ AI gửi dữ liệu đã chọn đến máy tính.
+          </small>
+          <button
+            disabled={!!mode || !!busy}
+            onClick={() => job(() => syncFromPC(false))}
+          >
+            Đồng bộ từ PC
+          </button>
+        </div>
       )}
       {open && (
         <div>

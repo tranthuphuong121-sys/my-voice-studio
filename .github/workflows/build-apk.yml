@@ -1,0 +1,62 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies & build web bundle
+        run: |
+          npm ci
+          npm run build
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Ensure Android SDK 35 & Build Tools 35.0.0
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Prepare signing keystore
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_B64" ]; then
+            echo "$ANDROID_KEYSTORE_B64" | base64 -d > /tmp/release.jks
+            echo "KEYSTORE=/tmp/release.jks" >> "$GITHUB_ENV"
+            echo "KS_PASS=${ANDROID_KEYSTORE_PASS}" >> "$GITHUB_ENV"
+          else
+            keytool -genkeypair -v -keystore /tmp/debug-release.jks \
+              -alias mvs -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass mvs18build -keypass mvs18build \
+              -dname "CN=My Voice Studio, O=Local, C=VN"
+            echo "KEYSTORE=/tmp/debug-release.jks" >> "$GITHUB_ENV"
+            echo "KS_PASS=mvs18build" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build & sign MyVoiceStudio_1.8.apk
+        run: bash android/build.sh
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MyVoiceStudio_1.8-apk
+          path: MyVoiceStudio_1.8.apk
+          retention-days: 30
