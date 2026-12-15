@@ -346,8 +346,6 @@ async function record() {
   mode = "Xin quyền micro";
   draw();
   try {
-    ctx = new AudioContext();
-    await ctx.resume();
     try {
       stream = await navigator.mediaDevices.getUserMedia({
         audio: {
@@ -357,8 +355,42 @@ async function record() {
         },
       });
     } catch {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch (micErr) {
+        let sm = (window as any).StudioMic;
+        if (!sm?.start?.()) throw micErr;
+        if (count)
+          for (let k = 3; k; k--) {
+            mode = "Chuẩn bị " + k;
+            draw();
+            await new Promise((r) => setTimeout(r, 1000));
+          }
+        rec = {
+          state: "recording",
+          pause() {},
+          resume() {},
+          stop() {
+            let b64 = sm.stop();
+            closeMic();
+            if (!b64) return alert("Không thu được âm thanh từ micro.");
+            let bin = atob(b64),
+              bytes = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            let dv = new DataView(bytes.buffer),
+              f32 = new Float32Array(bytes.byteLength >> 1);
+            for (let i = 0; i < f32.length; i++)
+              f32[i] = dv.getInt16(i * 2, true) / 32768;
+            job(() => receive(wav(f32, 48000), "Micro"));
+          },
+        };
+        mode = "Đang thu";
+        draw();
+        return;
+      }
     }
+    ctx = new AudioContext();
+    await ctx.resume();
     let analyser = ctx.createAnalyser();
     ctx.createMediaStreamSource(stream).connect(analyser);
     let a = new Float32Array(analyser.fftSize),
@@ -1991,6 +2023,20 @@ async function syncPush() {
     });
   } catch {}
 }
+async function syncUI(ask = true) {
+  let se = (window as any).StudioExport;
+  if (!se?.saveUI) {
+    if (!ask) alert("Chỉ hỗ trợ tự cập nhật giao diện trong ứng dụng Android mới.");
+    return;
+  }
+  let r = await studioFetch("/sync/ui", new FormData());
+  if (!r.ok) throw Error("Không tải được giao diện từ PC.");
+  let html = await r.text();
+  if (!html.includes("<html")) return;
+  if (ask && !confirm("Đã kết nối PC! Cập nhật giao diện mới nhất từ máy tính?"))
+    return;
+  if (!se.saveUI(html)) throw Error("Không lưu được giao diện mới.");
+}
 async function syncFromPC(ask = true) {
   let r = await studioFetch("/sync/pull", new FormData());
   if (r.status === 204) {
@@ -3526,6 +3572,8 @@ function Phone() {
       toggle(false);
       melodyPreview = null;
       await syncFromPC(true);
+      if (info.version && cmpVer(info.version, APP_VERSION) > 0)
+        await syncUI(true);
     } catch (e) {
       alert(e.message);
     } finally {
@@ -3567,6 +3615,14 @@ function Phone() {
           >
             Đồng bộ từ PC
           </button>
+          {(window as any).StudioExport?.saveUI && (
+            <button
+              disabled={!!mode || !!busy}
+              onClick={() => job(() => syncUI(false))}
+            >
+              Cập nhật giao diện
+            </button>
+          )}
         </div>
       )}
       {open && (

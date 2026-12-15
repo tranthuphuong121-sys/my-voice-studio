@@ -11,7 +11,7 @@ key=os.urandom(16)
 secret=base64.b32encode(key).decode().rstrip('=')
 cipher=AESGCM(key)
 seen=set()
-routes={'/song/create','/status','/words','/speak','/music/split','/music/pitch','/music/follow','/melody/render','/sync/pull'}
+routes={'/song/create','/status','/words','/speak','/music/split','/music/pitch','/music/follow','/melody/render','/sync/pull','/sync/ui'}
 headers={'Access-Control-Allow-Origin':'http://127.0.0.1:8764','Access-Control-Allow-Methods':'POST, OPTIONS',
          'Access-Control-Allow-Headers':'Content-Type','Access-Control-Allow-Private-Network':'true','Cache-Control':'no-store'}
 gate=asyncio.Semaphore(2)
@@ -65,6 +65,12 @@ def sync_pull():
     if not sync_zip:
         return Response(status_code=204,headers={'Cache-Control':'no-store'})
     return Response(sync_zip,media_type='application/zip',headers={'Cache-Control':'no-store'})
+
+@studio.post('/sync/ui')
+def sync_ui():
+    from pathlib import Path
+    from fastapi.responses import FileResponse
+    return FileResponse(Path(__file__).parent/'dist/index.html',media_type='text/html',headers={'Cache-Control':'no-store'})
 
 @studio.post('/pair/qr')
 def local_qr(request:Request):
