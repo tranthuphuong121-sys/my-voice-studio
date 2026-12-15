@@ -348,13 +348,17 @@ async function record() {
   try {
     ctx = new AudioContext();
     await ctx.resume();
-    stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        echoCancellation: false,
-        noiseSuppression: false,
-        autoGainControl: false,
-      },
-    });
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+        },
+      });
+    } catch {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    }
     let analyser = ctx.createAnalyser();
     ctx.createMediaStreamSource(stream).connect(analyser);
     let a = new Float32Array(analyser.fftSize),
@@ -394,10 +398,12 @@ async function record() {
     rec.start(500);
     mode = "Đang thu";
     draw();
-  } catch {
+  } catch (e: any) {
     closeMic();
     alert(
-      "Chưa mở được micro. Hãy dùng Chrome trên localhost hoặc HTTPS, cấp quyền micro hoặc nhập tệp ghi âm.",
+      "Chưa mở được micro (" +
+        (e?.name || e?.message || "lỗi quyền") +
+        "). Hãy dùng Chrome trên localhost hoặc HTTPS, cấp quyền micro hoặc nhập tệp ghi âm.",
     );
   }
 }
