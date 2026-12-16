@@ -4738,6 +4738,7 @@ function Phone() {
 import { arrange, styles } from "./arrange";
 let sunoLyrics = "Mẹ yêu các con rất nhiều",
   sunoStyle = "Ballad dịu dàng, piano và guitar mộc",
+  sunoVoice = "Ngọc Huyền",
   sunoResult: { title: string; blob: Blob; url: string; info: string } | null = null;
 function setSunoResult(title: string, blob: Blob, info: string) {
   if (sunoResult?.url) URL.revokeObjectURL(sunoResult.url);
@@ -4857,25 +4858,11 @@ function composerPanel() {
       .filter(Boolean);
     let notesArr = Array.isArray(res.notes) && res.notes.length ? res.notes : [60, 62, 64, 67];
     let dursArr = Array.isArray(res.durations) && res.durations.length ? res.durations : [1];
-    let samplesList = p.samples.filter(
-      (s) => !s.source.startsWith("Nhạc") && s.end - s.start <= 30,
-    );
-    let allRefs = data.people
-      .flatMap((x) => x.samples)
-      .filter((s) => human(s) && s.end - s.start >= 2.5 && s.end - s.start <= 12);
-    let refVoice =
-      samplesList.find((s) => s.id === p.refId) ||
-      allRefs.find((s) => s.id === p.refId) ||
-      allRefs[0];
-    let findSample = (w) => samplesList.find((s) => key(s.name) === key(w));
-    let allWordsMatched = words.length > 0 && words.every((w) => !!findSample(w));
-
-    if (!allWordsMatched && ai && refVoice) {
-      busy = "Đang tạo giọng hát AI theo mẫu giọng của bạn…";
+    if (sunoVoice !== "none" && ai) {
+      busy = "Đang tạo giọng ca sĩ AI (" + sunoVoice + ")…";
       draw();
-      let refWav = wav(await region(refVoice, refVoice));
       let spkForm = new FormData();
-      spkForm.append("audio", refWav, "ref.wav");
+      spkForm.append("voice", sunoVoice);
       spkForm.append("text", sunoLyrics.trim());
       let spkRes = await studioFetch("/speak", {
         method: "POST",
@@ -4915,7 +4902,7 @@ function composerPanel() {
             setSunoResult(
               mixA.name,
               melodyPreview.mix,
-              `${styles[st][0]} · ${bpm} BPM · Giọng AI (${wRows.length} chữ)`,
+              `${styles[st][0]} · ${bpm} BPM · Ca sĩ AI ${sunoVoice} (${wRows.length} chữ)`,
             );
             update();
             await play(melodyPreview.mix).catch(() => {});
@@ -4925,76 +4912,24 @@ function composerPanel() {
       }
     }
 
-    if (!samplesList.length) {
-      let beatPcm = arrange(
-        words.map((_, i) => ({
-          note: Math.max(48, Math.min(76, Number(notesArr[i % notesArr.length]) || 60)),
-          beats: Math.max(0.5, Math.min(2, Number(dursArr[i % dursArr.length]) || 1)),
-        })),
-        bpm,
-        st,
-      );
-      let beatOnly = wav(beatPcm);
-      let a = songAsset(
-        beatOnly,
-        "Nhạc kiểu Suno · " + sunoStyle.slice(0, 28),
-        beatPcm.length / rate,
-      );
-      p.samples.unshift(a);
-      setSunoResult(a.name, beatOnly, `${styles[st][0]} · ${bpm} BPM (Chỉ nhạc nền · hãy thu 1 mẫu giọng 3s để có lời hát)`);
-      update();
-      await play(beatOnly).catch(() => {});
-      return;
-    }
-    let findAny = (w) => findSample(w) || samplesList[0];
-    let builtRows = words.map((w, i) => ({
-      name: w,
-      sampleId: findAny(w)?.id || "",
-      note: Math.max(48, Math.min(76, Number(notesArr[i % notesArr.length]) || 60)),
-      beats: Math.max(0.5, Math.min(2, Number(dursArr[i % dursArr.length]) || 1)),
-    }));
-    m.rows = builtRows;
-    let parts: Float32Array[] = [],
-      score: any[] = [],
-      total = 0;
-    for (let r of builtRows) {
-      let s = samplesList.find((x) => x.id === r.sampleId);
-      if (!s) continue;
-      let seg = (await decode(s.blob)).slice(
-        Math.round(s.start * rate),
-        Math.round(s.end * rate),
-      );
-      parts.push(seg);
-      score.push({
-        name: r.name,
-        start: total / rate,
-        end: (total + seg.length) / rate,
-        note: r.note,
-        beats: r.beats,
-      });
-      total += seg.length;
-    }
-    let joined = new Float32Array(total),
-      pos = 0;
-    for (let pt of parts) {
-      joined.set(pt, pos);
-      pos += pt.length;
-    }
-    let outSong = await offlineSong(joined, { ...m, rows: score });
-    melodyPreview = { project: j, score: JSON.stringify(m), ...outSong };
-    await remix(melodyPreview, m);
-    let mixDur =
-      builtRows.reduce((acc, r) => acc + (r.beats * 60) / bpm, 0) || 8;
-    let mixA = songAsset(
-      melodyPreview.mix,
-      "Suno · " + sunoStyle.slice(0, 28),
-      mixDur,
+    let beatPcm = arrange(
+      words.map((_, i) => ({
+        note: Math.max(48, Math.min(76, Number(notesArr[i % notesArr.length]) || 60)),
+        beats: Math.max(0.5, Math.min(2, Number(dursArr[i % dursArr.length]) || 1)),
+      })),
+      bpm,
+      st,
     );
-    mixA.source = "Nhạc · Suno AI";
-    p.samples.unshift(mixA);
-    setSunoResult(mixA.name, melodyPreview.mix, `${styles[st][0]} · ${bpm} BPM · ${builtRows.length} chữ`);
+    let beatOnly = wav(beatPcm);
+    let a = songAsset(
+      beatOnly,
+      "Nhạc kiểu Suno · " + sunoStyle.slice(0, 28),
+      beatPcm.length / rate,
+    );
+    p.samples.unshift(a);
+    setSunoResult(a.name, beatOnly, `${styles[st][0]} · ${bpm} BPM (Nhạc không lời)`);
     update();
-    await play(melodyPreview.mix).catch(() => {});
+    await play(beatOnly).catch(() => {});
   }
   return (
     <section className="readpanel">
@@ -5044,6 +4979,22 @@ function composerPanel() {
           </button>
         ))}
       </div>
+      <select
+        aria-label="Giọng ca sĩ AI"
+        value={sunoVoice}
+        onChange={(e) => {
+          sunoVoice = e.target.value;
+          draw();
+        }}
+      >
+        <option value="Ngọc Huyền">Ca sĩ nữ AI · Ngọc Huyền (Bắc)</option>
+        <option value="Thùy Dung">Ca sĩ nữ AI · Thùy Dung (Nam)</option>
+        <option value="Ngọc Trân">Ca sĩ nữ AI · Ngọc Trân (Trung)</option>
+        <option value="Hải Đăng">Ca sĩ nam AI · Hải Đăng (Bắc)</option>
+        <option value="Thái Sơn">Ca sĩ nam AI · Thái Sơn (Nam)</option>
+        <option value="Quang Sơn">Ca sĩ nam AI · Quang Sơn (Trung)</option>
+        <option value="none">Chỉ tạo nhạc nền (không lời)</option>
+      </select>
       <button className="primary" onClick={() => job(sunoCompose)}>
         ✨ Tạo nhạc kiểu Suno ngay
       </button>

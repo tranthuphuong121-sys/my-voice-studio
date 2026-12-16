@@ -235,13 +235,28 @@ def song(caption:str=Form(...),lyrics:str=Form(''),bpm:int=Form(...),duration:in
     finally:lock.release()
 
 @app.post('/{operation}')
-def process(operation:str,audio:UploadFile,text:str=Form('')):
+def process(operation:str,audio:UploadFile|None=None,text:str=Form(''),voice:str=Form('')):
     global tts,asr
     if operation not in ('words','speak') or not status()['ready']:
         raise HTTPException(503,'Kiểm tra cài đặt AI.')
     with lock,tempfile.TemporaryDirectory() as td:
         src=Path(td)/'in.wav'
         out=Path(td)/'out.wav'
+        if operation=='speak' and voice.strip():
+            try:
+                from vieneu import Vieneu
+                if tts is None:
+                    tts=Vieneu(mode='v3turbo',backend='onnx')
+                if not text.strip():
+                    raise ValueError('Hãy nhập lời cần đọc.')
+                vdata=tts.get_preset_voice(voice.strip())
+                result=tts.infer(text=text,voice=vdata)
+                tts.save(result,str(out))
+                return Response(out.read_bytes(),media_type='audio/wav')
+            except Exception as e:
+                raise HTTPException(500,'Mô hình chưa chạy được. '+str(e)[:160])
+        if not audio:
+            raise HTTPException(400,'Thiếu tệp âm thanh.')
         raw=audio.file.read(30000001)
         if len(raw)>30000000 or raw[:4]!=b'RIFF':
             raise HTTPException(400,'Chỉ nhận WAV dưới 30 MB.')
