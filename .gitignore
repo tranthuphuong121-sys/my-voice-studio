@@ -6,5 +6,6 @@ __pycache__/
 ace-src/
 engine/
 models/
+Dữ liệu bản thu/
 .DS_Store
 Thumbs.db

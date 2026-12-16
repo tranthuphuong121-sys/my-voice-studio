@@ -214,6 +214,18 @@ window.addEventListener("beforeunload", (event) => {
     event.returnValue = true;
   }
 });
+let diskTimer: any = null;
+async function saveToDisk() {
+  if (mobile || location.hostname !== "127.0.0.1" || !data?.people?.length) return;
+  try {
+    let packed = await mayPack(data.people);
+    await fetch("/local/save", {
+      method: "POST",
+      headers: { "X-Studio": "local" },
+      body: new Blob([packed as any], { type: "application/zip" }),
+    });
+  } catch {}
+}
 function save() {
   if (draft) {
     draft.label = word;
@@ -233,7 +245,11 @@ function save() {
   tx.oncomplete = () => {
     pendingWrites--;
     dirty = false;
-    if (!pendingWrites) draw();
+    if (!pendingWrites) {
+      draw();
+      clearTimeout(diskTimer);
+      diskTimer = setTimeout(() => void saveToDisk(), 1200);
+    }
   };
 }
 function update() {
@@ -2193,10 +2209,24 @@ req.onerror = () => alert("Cần cho phép lưu dữ liệu trình duyệt.");
 req.onsuccess = () => {
   db = req.result;
   let q = db.transaction("local").objectStore("local").get("v1");
-  q.onsuccess = () => {
+  q.onsuccess = async () => {
     data = q.result || { people: [profile("Phương")] };
+    if (!q.result && !mobile && location.hostname === "127.0.0.1") {
+      try {
+        let lr = await fetch("/local/load");
+        if (lr.status === 200) {
+          let restored = mayUnpack(new Uint8Array(await lr.arrayBuffer()), []);
+          if (restored.length) {
+            data = { people: restored };
+            save();
+          }
+        }
+      } catch {}
+    }
     change();
     draw();
+    if (q.result && !mobile && location.hostname === "127.0.0.1")
+      void saveToDisk();
     navigator.storage?.estimate().then((v) => {
       storage =
         Math.round(v.usage / 1048576) +

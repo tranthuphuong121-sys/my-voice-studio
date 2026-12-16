@@ -1,4 +1,4 @@
-from fastapi import FastAPI, UploadFile, Form, HTTPException
+from fastapi import FastAPI, UploadFile, Form, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pathlib import Path
@@ -24,6 +24,44 @@ async def local(request,call_next):
     if request.method=="POST" and (request.headers.get('origin')!='http://127.0.0.1:8765' or request.headers.get('x-studio')!='local'):
         return Response(status_code=403)
     return await call_next(request)
+DATA_DIR=Path(__file__).parent/'Dữ liệu bản thu'
+
+@app.get('/local/load')
+def local_load(request:Request):
+    if request.client.host not in ('127.0.0.1','::1'):raise HTTPException(403)
+    f=DATA_DIR/'MyVoiceStudio-backup.zip'
+    if not f.exists():return Response(status_code=204,headers={'Cache-Control':'no-store'})
+    return FileResponse(f,media_type='application/zip',headers={'Cache-Control':'no-store'})
+
+@app.post('/local/save')
+async def local_save(request:Request):
+    if request.client.host not in ('127.0.0.1','::1'):raise HTTPException(403)
+    raw=await request.body()
+    if not raw:return {'ok':False}
+    import io,zipfile,json,re
+    DATA_DIR.mkdir(exist_ok=True)
+    tmp=DATA_DIR/'MyVoiceStudio-backup.tmp'
+    tmp.write_bytes(raw)
+    tmp.replace(DATA_DIR/'MyVoiceStudio-backup.zip')
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw)) as outer:
+            for name in outer.namelist():
+                if not name.endswith('.zip'):continue
+                with zipfile.ZipFile(io.BytesIO(outer.read(name))) as pz:
+                    prof=json.loads(pz.read('profile.json').decode('utf-8'))
+                    pname=re.sub(r'[\\/:*?"<>|]+','_',prof.get('name','Ho_so')).strip() or 'Ho_so'
+                    pdir=DATA_DIR/pname
+                    pdir.mkdir(exist_ok=True)
+                    for s in prof.get('samples',[]):
+                        sid=s.get('id')
+                        if not sid or sid not in pz.namelist():continue
+                        ext='.wav' if 'wav' in str(s.get('blob','')) else '.webm'
+                        sname=re.sub(r'[\\/:*?"<>|]+','_',f"{s.get('name','mau')}_{s.get('mood','')}_{sid[:6]}").strip()
+                        out=pdir/(sname+ext)
+                        if not out.exists():out.write_bytes(pz.read(sid))
+    except Exception:pass
+    return {'ok':True,'dir':str(DATA_DIR)}
+
 @app.get('/')
 def home():
     return FileResponse(Path(__file__).parent/'dist/index.html')
