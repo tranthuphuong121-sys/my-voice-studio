@@ -217,6 +217,7 @@ window.addEventListener("beforeunload", (event) => {
   }
 });
 let diskTimer: any = null;
+let phonePushTimer: any = null;
 async function saveToDisk() {
   if (mobile || location.hostname !== "127.0.0.1" || !data?.people?.length) return;
   try {
@@ -227,6 +228,22 @@ async function saveToDisk() {
       body: new Blob([packed as any], { type: "application/zip" }),
     });
   } catch {}
+}
+async function syncToPC(quiet = true) {
+  if (!mobile || !host || !data?.people?.length) return;
+  try {
+    let packed = await mayPack(data.people);
+    if (packed.byteLength > 66000000) return;
+    let r = await studioFetch("/sync/upload", {
+      method: "POST",
+      headers: { "X-Studio": "local" },
+      body: new Blob([packed as any], { type: "application/zip" }) as any,
+    });
+    if (!r.ok) throw Error("Không gửi được dữ liệu lên PC.");
+    if (!quiet) alert("Đã đồng bộ dữ liệu lên máy tính!");
+  } catch (e: any) {
+    if (!quiet) alert(e?.message || "Lỗi đồng bộ lên PC.");
+  }
 }
 function save() {
   if (draft) {
@@ -251,6 +268,10 @@ function save() {
       draw();
       clearTimeout(diskTimer);
       diskTimer = setTimeout(() => void saveToDisk(), 1200);
+      if (mobile && host) {
+        clearTimeout(phonePushTimer);
+        phonePushTimer = setTimeout(() => void syncToPC(true), 1800);
+      }
     }
   };
 }
@@ -2505,6 +2526,7 @@ req.onsuccess = () => {
           pairingEnabled = !!v.pairing;
           ai = v.ready;
           musicReady = !!v.music;
+          if (pairingEnabled) setInterval(() => void pollPhoneSync(), 3000);
           draw();
         })
         .catch(() => {});
@@ -2562,19 +2584,8 @@ async function syncUI(ask = true) {
     return;
   if (!se.saveUI(html)) throw Error("Không lưu được giao diện mới.");
 }
-async function syncFromPC(ask = true) {
-  let r = await studioFetch("/sync/pull", new FormData());
-  if (r.status === 204) {
-    if (!ask) alert("Máy tính chưa có dữ liệu đồng bộ. Hãy bấm Hiện mã QR trên PC trước.");
-    return;
-  }
-  if (!r.ok) throw Error("Không tải được dữ liệu từ PC.");
-  let bytes = new Uint8Array(await r.arrayBuffer());
-  if (!bytes.byteLength) return;
-  if (ask && !confirm("Đã kết nối PC! Đồng bộ hồ sơ và giọng thu từ máy tính sang điện thoại?"))
-    return;
+function mergePeople(incoming: any[]) {
   let empty = data.people.length === 1 && !data.people[0].samples.length;
-  let incoming = mayUnpack(bytes, []);
   if (empty) {
     data.people = incoming;
   } else {
@@ -2589,12 +2600,45 @@ async function syncFromPC(ask = true) {
         for (let s of inc.samples)
           if (!have.has(key(s.name) + "|" + s.mood + "|" + s.time))
             cur.samples.push(s);
+        let projNames = new Set(cur.projects.map((pr) => key(pr.title)));
+        for (let pr of inc.projects || [])
+          if (!projNames.has(key(pr.title))) cur.projects.push(pr);
         cur.list = [...new Set([...cur.list, ...inc.list])];
       }
     }
   }
   change();
   update();
+}
+let lastPhoneSeq = 0;
+async function pollPhoneSync() {
+  if (mobile || !pairingEnabled || location.hostname !== "127.0.0.1") return;
+  try {
+    let r = await fetch("/sync/from-phone");
+    if (!r.ok) return;
+    let info = await r.json();
+    if (info.hasData && info.seq > lastPhoneSeq) {
+      lastPhoneSeq = info.seq;
+      let zr = await fetch("/sync/from-phone?raw=1");
+      if (zr.status === 200) {
+        let bytes = new Uint8Array(await zr.arrayBuffer());
+        if (bytes.byteLength) mergePeople(mayUnpack(bytes, []));
+      }
+    }
+  } catch {}
+}
+async function syncFromPC(ask = true) {
+  let r = await studioFetch("/sync/pull", new FormData());
+  if (r.status === 204) {
+    if (!ask) alert("Máy tính chưa có dữ liệu đồng bộ. Hãy bấm Hiện mã QR trên PC trước.");
+    return;
+  }
+  if (!r.ok) throw Error("Không tải được dữ liệu từ PC.");
+  let bytes = new Uint8Array(await r.arrayBuffer());
+  if (!bytes.byteLength) return;
+  if (ask && !confirm("Đã kết nối PC! Đồng bộ hồ sơ và giọng thu từ máy tính sang điện thoại?"))
+    return;
+  mergePeople(mayUnpack(bytes, []));
 }
 async function mayBackup() {
   if (
@@ -4655,6 +4699,12 @@ function Phone() {
             onClick={() => job(() => syncFromPC(false))}
           >
             Đồng bộ từ PC
+          </button>
+          <button
+            disabled={!!mode || !!busy}
+            onClick={() => job(() => syncToPC(false))}
+          >
+            Gửi lên PC
           </button>
           {(window as any).StudioExport?.saveUI && (
             <button

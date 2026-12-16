@@ -11,7 +11,7 @@ key=os.urandom(16)
 secret=base64.b32encode(key).decode().rstrip('=')
 cipher=AESGCM(key)
 seen=set()
-routes={'/song/create','/status','/words','/speak','/music/split','/music/pitch','/music/follow','/melody/render','/sync/pull','/sync/ui','/ai/assist'}
+routes={'/song/create','/status','/words','/speak','/music/split','/music/pitch','/music/follow','/melody/render','/sync/pull','/sync/ui','/ai/assist','/sync/upload'}
 headers={'Access-Control-Allow-Origin':'http://127.0.0.1:8764','Access-Control-Allow-Methods':'POST, OPTIONS',
          'Access-Control-Allow-Headers':'Content-Type','Access-Control-Allow-Private-Network':'true','Cache-Control':'no-store'}
 gate=asyncio.Semaphore(2)
@@ -48,6 +48,30 @@ async def receive(request:Request):
 # Served exclusively by the loopback studio. Never expose this route through the LAN relay.
 pair_ip=None
 sync_zip=b''
+phone_zip=b''
+phone_seq=0
+
+@studio.post('/sync/upload')
+async def sync_upload(request:Request):
+    global phone_zip,phone_seq
+    raw=await request.body()
+    if len(raw)>67000000:
+        raise HTTPException(413)
+    if not raw:
+        return {'ok':False}
+    phone_zip=raw
+    phone_seq+=1
+    return {'ok':True,'seq':phone_seq,'bytes':len(raw)}
+
+@studio.get('/sync/from-phone')
+def sync_from_phone(request:Request,raw:int=0):
+    if request.client.host not in ('127.0.0.1','::1'):
+        raise HTTPException(403)
+    if raw:
+        if not phone_zip:
+            return Response(status_code=204,headers={'Cache-Control':'no-store'})
+        return Response(phone_zip,media_type='application/zip',headers={'Cache-Control':'no-store'})
+    return {'seq':phone_seq,'hasData':bool(phone_zip)}
 
 @studio.post('/sync/push')
 async def sync_push(request:Request):
