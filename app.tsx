@@ -1062,6 +1062,34 @@ function show() {
           <p className="caps">
             {karaoke ? "LỜI BÀI HÁT KARAOKE (HÁT LIÊN TỤC)" : "NỘI DUNG CẦN ĐỌC"}
           </p>
+          <div className="row between">
+            <input
+              aria-label="Yêu cầu Trợ lý AI"
+              placeholder="✨ Nhờ AI viết lời & chọn cảm xúc (vd: Chúc mẹ ngủ ngon)…"
+              value={aiPrompt}
+              onChange={(e) => {
+                aiPrompt = e.target.value;
+                draw();
+              }}
+            />
+            <button
+              disabled={!!mode || !!busy}
+              onClick={() =>
+                job(async () => {
+                  let res = await askAiAssistant(
+                    karaoke ? "karaoke" : "speech",
+                    aiPrompt,
+                  );
+                  if (res.lyrics) word = res.lyrics;
+                  if (res.emotion && emotions.includes(res.emotion))
+                    mood = res.emotion;
+                  update();
+                })
+              }
+            >
+              ✨ AI viết lời
+            </button>
+          </div>
           <textarea
             aria-label="Nội dung cần đọc"
             disabled={!!mode}
@@ -1621,6 +1649,31 @@ function show() {
           <button className="primary" onClick={build}>
             Tách & ghép lại
           </button>
+          <button
+            onClick={() =>
+              job(async () => {
+                let q = prompt(
+                  "Nhập chủ đề để Trợ lý AI viết câu và tự ghép giọng:",
+                  aiPrompt || "Lời chúc gia đình ấm áp",
+                );
+                if (!q) return;
+                let res = await askAiAssistant("sentence", q);
+                if (res.lyrics) {
+                  j.text = res.lyrics;
+                  build();
+                }
+                if (res.emotion && emotions.includes(res.emotion)) {
+                  for (let c of j.words) {
+                    c.emotion = res.emotion;
+                    express(c);
+                  }
+                  update();
+                }
+              })
+            }
+          >
+            ✨ AI viết & ghép câu
+          </button>
           {j.words.length > 0 && (
             <button
               onClick={() => {
@@ -1967,6 +2020,60 @@ function show() {
         Kiểm tra cập nhật
       </button>
       <hr />
+      <h3>Trợ lý AI (Gemini / OpenAI)</h3>
+      <p>
+        Trạng thái:{" "}
+        <b>
+          {aiCfg.configured
+            ? `Đã cấu hình (${aiCfg.provider} · ${aiCfg.model})`
+            : "Chưa nhập khóa API"}
+        </b>
+      </p>
+      <div className="grid">
+        <label>
+          Nhà cung cấp
+          <select
+            value={aiCfg.provider}
+            onChange={(e) => {
+              aiCfg.provider = e.target.value;
+              aiCfg.model =
+                aiCfg.provider === "openai" ? "gpt-4o-mini" : "gemini-2.5-flash";
+              draw();
+            }}
+          >
+            <option value="gemini">Google Gemini</option>
+            <option value="openai">OpenAI</option>
+          </select>
+        </label>
+        <label>
+          Mô hình
+          <input
+            value={aiCfg.model}
+            onChange={(e) => {
+              aiCfg.model = e.target.value;
+              draw();
+            }}
+          />
+        </label>
+      </div>
+      <input
+        className="wide"
+        type="password"
+        placeholder={
+          aiCfg.configured
+            ? "Đã có khóa (nhập khóa mới nếu muốn đổi)"
+            : "Dán khóa API Gemini hoặc OpenAI…"
+        }
+        value={aiKeyInput}
+        onChange={(e) => {
+          aiKeyInput = e.target.value;
+          draw();
+        }}
+      />
+      <button className="primary" onClick={() => job(saveAiConfig)}>
+        Lưu khóa AI
+      </button>
+      <hr />
       <h3>Âm thanh WAV · PCM 16-bit mono</h3>
       <select
         value={quality}
@@ -2144,7 +2251,49 @@ async function checkLatestVersion() {
     draw();
   }
 }
-let pairingEnabled = false;
+let pairingEnabled = false,
+  aiCfg = { configured: false, provider: "gemini", model: "gemini-2.5-flash" },
+  aiKeyInput = "",
+  aiPrompt = "";
+async function loadAiConfig() {
+  if (mobile || location.hostname !== "127.0.0.1") return;
+  try {
+    let r = await fetch("/ai/config");
+    if (r.ok) {
+      aiCfg = await r.json();
+      draw();
+    }
+  } catch {}
+}
+async function saveAiConfig() {
+  let r = await fetch("/ai/config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Studio": "local" },
+    body: JSON.stringify({
+      provider: aiCfg.provider,
+      apiKey: aiKeyInput.trim(),
+      model: aiCfg.model.trim(),
+    }),
+  });
+  if (!r.ok) throw Error((await r.text()).slice(0, 200));
+  aiCfg = await r.json();
+  aiKeyInput = "";
+  alert(aiCfg.configured ? "Đã lưu khóa AI thành công!" : "Chưa có khóa API.");
+  draw();
+}
+async function askAiAssistant(task: string, promptText: string) {
+  let t = promptText.trim();
+  if (!t) throw Error("Hãy nhập yêu cầu cho Trợ lý AI.");
+  busy = "Trợ lý AI đang sáng tác & gợi ý…";
+  draw();
+  let r = await studioFetch("/ai/assist", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Studio": "local" },
+    body: JSON.stringify({ task, prompt: t }),
+  });
+  if (!r.ok) throw Error((await r.text()).slice(0, 240));
+  return await r.json();
+}
 function draw() {
   root.render(
     <div className={data.dark ? "dark shell" : "shell"}>
@@ -2280,6 +2429,7 @@ req.onsuccess = () => {
       draw();
     });
     if (!mobile) void checkLatestVersion();
+    if (!mobile) void loadAiConfig();
     if (!mobile && location.hostname === "127.0.0.1")
       fetch("/status")
         .then((r) => r.json())
@@ -4018,6 +4168,29 @@ function readPanel() {
         <textarea aria-label="Lời bài hát từ mẫu thu" defaultValue={m.lyrics}
           onChange={e => { m.lyrics = e.target.value; m.rows = []; delete m.guideLabel; melodyPreview = null; draw(); }} />
         <button onClick={() => job(async () => mapWords())}>Ghép theo lời</button>
+        <button
+          onClick={() =>
+            job(async () => {
+              let q = prompt(
+                "Nhập chủ đề bài hát để Trợ lý AI viết lời & gợi ý nhịp:",
+                aiPrompt || "Bài hát vui tươi về gia đình",
+              );
+              if (!q) return;
+              let res = await askAiAssistant("song", q);
+              if (res.lyrics) {
+                m.lyrics = res.lyrics;
+                mapWords();
+              }
+              if (typeof res.bpm === "number")
+                m.bpm = Math.max(65, Math.min(170, res.bpm));
+              if (typeof res.style === "number" && res.style >= 0 && res.style < styles.length)
+                m.style = res.style;
+              modify();
+            })
+          }
+        >
+          ✨ AI viết lời & chọn nhạc
+        </button>
         {stateSong().lyric?.length > 0 && (
           <button className="primary" onClick={() => job(async () => importFromSongPanel())}>
             Lấy lời & nốt từ Phòng hát

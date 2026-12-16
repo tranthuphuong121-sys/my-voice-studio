@@ -11,7 +11,7 @@ key=os.urandom(16)
 secret=base64.b32encode(key).decode().rstrip('=')
 cipher=AESGCM(key)
 seen=set()
-routes={'/song/create','/status','/words','/speak','/music/split','/music/pitch','/music/follow','/melody/render','/sync/pull','/sync/ui'}
+routes={'/song/create','/status','/words','/speak','/music/split','/music/pitch','/music/follow','/melody/render','/sync/pull','/sync/ui','/ai/assist'}
 headers={'Access-Control-Allow-Origin':'http://127.0.0.1:8764','Access-Control-Allow-Methods':'POST, OPTIONS',
          'Access-Control-Allow-Headers':'Content-Type','Access-Control-Allow-Private-Network':'true','Cache-Control':'no-store'}
 gate=asyncio.Semaphore(2)

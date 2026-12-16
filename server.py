@@ -25,6 +25,74 @@ async def local(request,call_next):
         return Response(status_code=403)
     return await call_next(request)
 DATA_DIR=Path(__file__).parent/'Dữ liệu bản thu'
+AI_CFG=DATA_DIR/'ai-config.json'
+
+def load_ai_cfg():
+    import json
+    try:
+        if AI_CFG.exists():return json.loads(AI_CFG.read_text('utf-8'))
+    except Exception:pass
+    return {'provider':'gemini','apiKey':'','model':'gemini-2.5-flash'}
+
+@app.get('/ai/config')
+def get_ai_cfg(request:Request):
+    if request.client.host not in ('127.0.0.1','::1'):raise HTTPException(403)
+    c=load_ai_cfg()
+    return {'configured':bool(c.get('apiKey')),'provider':c.get('provider','gemini'),'model':c.get('model','gemini-2.5-flash')}
+
+@app.post('/ai/config')
+async def set_ai_cfg(request:Request):
+    import json
+    if request.client.host not in ('127.0.0.1','::1'):raise HTTPException(403)
+    body=await request.json()
+    cur=load_ai_cfg()
+    provider=body.get('provider',cur.get('provider','gemini'))
+    key=str(body.get('apiKey','')).strip() or cur.get('apiKey','')
+    model=str(body.get('model','')).strip() or ('gemini-2.5-flash' if provider=='gemini' else 'gpt-4o-mini')
+    DATA_DIR.mkdir(exist_ok=True)
+    AI_CFG.write_text(json.dumps({'provider':provider,'apiKey':key,'model':model},ensure_ascii=False,indent=2),'utf-8')
+    return {'configured':bool(key),'provider':provider,'model':model}
+
+@app.post('/ai/assist')
+async def ai_assist(request:Request):
+    import json,httpx
+    cfg=load_ai_cfg()
+    key=cfg.get('apiKey','').strip()
+    if not key:raise HTTPException(400,'Chưa nhập khóa API Gemini hoặc OpenAI trong Cài đặt.')
+    body=await request.json()
+    prompt=str(body.get('prompt','')).strip()
+    task=str(body.get('task','lyrics'))
+    if not prompt:raise HTTPException(400,'Hãy nhập mô tả yêu cầu cho AI.')
+    sys_msg=(
+        "Bạn là trợ lý sáng tác nhạc tiếng Việt cho ứng dụng My Voice Studio. "
+        "Trả về DUY NHẤT JSON hợp lệ (không markdown) với các khóa: "
+        "lyrics (chuỗi lời bài hát/câu nói tiếng Việt ngắn gọn dễ hát), "
+        "emotion (1 trong: Bình thường, Dịu dàng, Vui vẻ, Yêu thương, Trìu mến, Xúc động, Hạnh phúc, Phấn khích, Buồn, Nghẹn ngào, Tức giận, Nghiêm túc, Ngạc nhiên, Lo lắng, Hồi hộp, Hài hước, Thì thầm, Kể chuyện), "
+        "bpm (số nguyên 70-150), "
+        "style (số nguyên 0-7 tương ứng 8 phong cách đệm)."
+    )
+    user_msg=f"Tác vụ: {task}. Yêu cầu: {prompt}"
+    try:
+        async with httpx.AsyncClient(timeout=30) as client:
+            if cfg.get('provider')=='openai':
+                r=await client.post('https://api.openai.com/v1/chat/completions',
+                    headers={'Authorization':f'Bearer {key}'},
+                    json={'model':cfg.get('model','gpt-4o-mini'),'response_format':{'type':'json_object'},
+                          'messages':[{'role':'system','content':sys_msg},{'role':'user','content':user_msg}]})
+                if r.status_code>=400:raise HTTPException(502,f'OpenAI lỗi {r.status_code}: {r.text[:160]}')
+                txt=r.json()['choices'][0]['message']['content']
+            else:
+                model=cfg.get('model','gemini-2.5-flash')
+                r=await client.post(f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent',
+                    params={'key':key},
+                    json={'systemInstruction':{'parts':[{'text':sys_msg}]},
+                          'contents':[{'parts':[{'text':user_msg}]}],
+                          'generationConfig':{'responseMimeType':'application/json'}})
+                if r.status_code>=400:raise HTTPException(502,f'Gemini lỗi {r.status_code}: {r.text[:160]}')
+                txt=r.json()['candidates'][0]['content']['parts'][0]['text']
+        return json.loads(txt)
+    except HTTPException:raise
+    except Exception as e:raise HTTPException(502,f'Lỗi gọi AI: {str(e)[:160]}')
 
 @app.get('/local/load')
 def local_load(request:Request):
