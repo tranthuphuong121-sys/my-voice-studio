@@ -80,6 +80,7 @@ let db,
   karaokeUrl = "",
   queue = [],
   draft: any,
+  replaceId = "",
   rec: any,
   ctx: any,
   mode = "",
@@ -524,7 +525,14 @@ function accept() {
     source: karaoke ? "Karaoke" : draft.source,
   };
   attachNew(a);
-  p.samples.unshift(a);
+  if (replaceId) {
+    let idx = p.samples.findIndex((x) => x.id === replaceId);
+    if (idx >= 0) {
+      a.id = replaceId;
+      p.samples[idx] = a;
+    } else p.samples.unshift(a);
+    replaceId = "";
+  } else p.samples.unshift(a);
   const generated = a.source.includes("AI");
   const isKaraoke = karaoke && !generated;
   draft = null;
@@ -1143,6 +1151,7 @@ function show() {
                 <button
                   onClick={() => {
                     draft = null;
+                    replaceId = "";
                     update();
                     wave(null);
                   }}
@@ -1284,6 +1293,49 @@ function show() {
               draw();
             }}
           />
+          {(() => {
+            let counts = new Map<string, { label: string; n: number }>();
+            for (let s of p.samples) {
+              if (s.source?.startsWith("Nhạc")) continue;
+              let k = key(s.name);
+              if (!k) continue;
+              let cur = counts.get(k);
+              if (cur) cur.n++;
+              else counts.set(k, { label: s.name, n: 1 });
+            }
+            let list = [...counts.values()];
+            if (!list.length) return null;
+            return (
+              <div>
+                <p>
+                  <b>Các chữ đã lưu ({list.length}):</b>
+                </p>
+                <div>
+                  <button
+                    className={!filter ? "primary" : ""}
+                    onClick={() => {
+                      filter = "";
+                      draw();
+                    }}
+                  >
+                    Tất cả ({p.samples.length})
+                  </button>
+                  {list.map((w) => (
+                    <button
+                      key={w.label}
+                      className={key(filter) === key(w.label) ? "primary" : ""}
+                      onClick={() => {
+                        filter = w.label;
+                        draw();
+                      }}
+                    >
+                      {w.label} ({w.n})
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
         </section>
         {base && (
           <section>
@@ -1388,6 +1440,22 @@ function show() {
                 }}
               >
                 Sửa tên
+              </button>
+              <button
+                onClick={() =>
+                  job(async () => {
+                    replaceId = a.id;
+                    word = a.name;
+                    mood = a.mood;
+                    draft = { ...a };
+                    page = 2;
+                    draw();
+                    wave(await decode(a.blob));
+                  })
+                }
+              >
+                <Mic />
+                Sửa / Thu lại
               </button>
               <button
                 onClick={() => {
