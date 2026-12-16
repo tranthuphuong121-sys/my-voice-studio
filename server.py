@@ -32,14 +32,28 @@ def load_ai_cfg():
     try:
         if AI_CFG.exists():return json.loads(AI_CFG.read_text('utf-8'))
     except Exception:pass
-    return {'provider':'gemini','apiKey':'','model':'gemini-2.5-flash'}
+    return {'provider':'codex','apiKey':'','model':'chatgpt-login'}
+
+def cli_logged_in(prov):
+    import shutil
+    if prov=='codex':
+        exe=shutil.which('codex.exe') or shutil.which('codex')
+        if not exe:return False
+        try:
+            r=subprocess.run([exe,'login','status'],stdin=subprocess.DEVNULL,capture_output=True,text=True,timeout=5)
+            return r.returncode==0 and 'Logged in' in (r.stdout+r.stderr)
+        except Exception:return False
+    if prov=='claude':
+        return bool(shutil.which('claude.cmd') or shutil.which('claude'))
+    return False
 
 @app.get('/ai/config')
 def get_ai_cfg(request:Request):
     if request.client.host not in ('127.0.0.1','::1'):raise HTTPException(403)
     c=load_ai_cfg()
-    prov=c.get('provider','gemini')
-    return {'configured':prov=='ollama' or bool(c.get('apiKey')),'provider':prov,'model':c.get('model','gemini-2.5-flash')}
+    prov=c.get('provider','codex')
+    ok=cli_logged_in(prov) if prov in ('codex','claude') else (prov=='ollama' or bool(c.get('apiKey')))
+    return {'configured':ok,'provider':prov,'model':c.get('model','chatgpt-login')}
 
 @app.post('/ai/config')
 async def set_ai_cfg(request:Request):
@@ -47,21 +61,23 @@ async def set_ai_cfg(request:Request):
     if request.client.host not in ('127.0.0.1','::1'):raise HTTPException(403)
     body=await request.json()
     cur=load_ai_cfg()
-    provider=body.get('provider',cur.get('provider','gemini'))
+    provider=body.get('provider',cur.get('provider','codex'))
     key=str(body.get('apiKey','')).strip() or cur.get('apiKey','')
-    default_model='qwen2.5:3b' if provider=='ollama' else ('gpt-4o-mini' if provider=='openai' else 'gemini-2.5-flash')
-    model=str(body.get('model','')).strip() or default_model
+    defaults={'codex':'chatgpt-login','claude':'claude-login','ollama':'qwen2.5:3b','openai':'gpt-4o-mini','gemini':'gemini-2.5-flash'}
+    model=str(body.get('model','')).strip() or defaults.get(provider,'chatgpt-login')
     DATA_DIR.mkdir(exist_ok=True)
     AI_CFG.write_text(json.dumps({'provider':provider,'apiKey':key,'model':model},ensure_ascii=False,indent=2),'utf-8')
-    return {'configured':provider=='ollama' or bool(key),'provider':provider,'model':model}
+    ok=cli_logged_in(provider) if provider in ('codex','claude') else (provider=='ollama' or bool(key))
+    return {'configured':ok,'provider':provider,'model':model}
 
 @app.post('/ai/assist')
 async def ai_assist(request:Request):
-    import json,httpx
+    import json,httpx,shutil,re
     cfg=load_ai_cfg()
-    prov=cfg.get('provider','gemini')
+    prov=cfg.get('provider','codex')
     key=cfg.get('apiKey','').strip()
-    if prov!='ollama' and not key:raise HTTPException(400,'Chưa nhập khóa API hoặc chưa chọn Ollama (không cần API) trong Cài đặt.')
+    if prov not in ('codex','claude','ollama') and not key:
+        raise HTTPException(400,'Chưa đăng nhập AI hoặc chưa nhập khóa API trong Cài đặt.')
     body=await request.json()
     prompt=str(body.get('prompt','')).strip()
     task=str(body.get('task','lyrics'))
@@ -76,30 +92,50 @@ async def ai_assist(request:Request):
     )
     user_msg=f"Tác vụ: {task}. Yêu cầu: {prompt}"
     try:
-        async with httpx.AsyncClient(timeout=45) as client:
-            if prov=='ollama':
-                r=await client.post('http://127.0.0.1:11434/api/chat',
-                    json={'model':cfg.get('model','qwen2.5:3b'),'format':'json','stream':False,
-                          'messages':[{'role':'system','content':sys_msg},{'role':'user','content':user_msg}]})
-                if r.status_code>=400:raise HTTPException(502,f'Ollama lỗi {r.status_code}: {r.text[:160]}')
-                txt=r.json()['message']['content']
-            elif prov=='openai':
-                r=await client.post('https://api.openai.com/v1/chat/completions',
-                    headers={'Authorization':f'Bearer {key}'},
-                    json={'model':cfg.get('model','gpt-4o-mini'),'response_format':{'type':'json_object'},
-                          'messages':[{'role':'system','content':sys_msg},{'role':'user','content':user_msg}]})
-                if r.status_code>=400:raise HTTPException(502,f'OpenAI lỗi {r.status_code}: {r.text[:160]}')
-                txt=r.json()['choices'][0]['message']['content']
-            else:
-                model=cfg.get('model','gemini-2.5-flash')
-                r=await client.post(f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent',
-                    params={'key':key},
-                    json={'systemInstruction':{'parts':[{'text':sys_msg}]},
-                          'contents':[{'parts':[{'text':user_msg}]}],
-                          'generationConfig':{'responseMimeType':'application/json'}})
-                if r.status_code>=400:raise HTTPException(502,f'Gemini lỗi {r.status_code}: {r.text[:160]}')
-                txt=r.json()['candidates'][0]['content']['parts'][0]['text']
-        return json.loads(txt)
+        if prov=='codex':
+            exe=shutil.which('codex.exe') or shutil.which('codex')
+            if not exe:raise HTTPException(400,'Chưa cài Codex CLI. Hãy chạy Dang-nhap-ChatGPT.bat.')
+            with tempfile.TemporaryDirectory() as td:
+                out_f=Path(td)/'out.txt'
+                r=subprocess.run([exe,'exec','--skip-git-repo-check','--sandbox','read-only','-C',td,'-o',str(out_f),sys_msg+'\n\n'+user_msg],
+                    stdin=subprocess.DEVNULL,capture_output=True,text=True,timeout=45)
+                if r.returncode!=0 or not out_f.exists():
+                    raise HTTPException(502,'Chưa đăng nhập ChatGPT. Hãy chạy Dang-nhap-ChatGPT.bat. '+(r.stderr or r.stdout)[:120])
+                txt=out_f.read_text('utf-8').strip()
+        elif prov=='claude':
+            exe=shutil.which('claude.cmd') or shutil.which('claude')
+            if not exe:raise HTTPException(400,'Chưa cài Claude CLI. Hãy chạy Dang-nhap-Claude.bat.')
+            r=subprocess.run([exe,'-p',sys_msg+'\n\n'+user_msg,'--output-format','text'],
+                stdin=subprocess.DEVNULL,capture_output=True,text=True,timeout=45)
+            if r.returncode!=0:
+                raise HTTPException(502,'Cần đăng nhập lại Claude (chạy Dang-nhap-Claude.bat). '+(r.stderr or r.stdout)[:120])
+            txt=r.stdout.strip()
+        else:
+            async with httpx.AsyncClient(timeout=45) as client:
+                if prov=='ollama':
+                    r=await client.post('http://127.0.0.1:11434/api/chat',
+                        json={'model':cfg.get('model','qwen2.5:3b'),'format':'json','stream':False,
+                              'messages':[{'role':'system','content':sys_msg},{'role':'user','content':user_msg}]})
+                    if r.status_code>=400:raise HTTPException(502,f'Ollama lỗi {r.status_code}: {r.text[:160]}')
+                    txt=r.json()['message']['content']
+                elif prov=='openai':
+                    r=await client.post('https://api.openai.com/v1/chat/completions',
+                        headers={'Authorization':f'Bearer {key}'},
+                        json={'model':cfg.get('model','gpt-4o-mini'),'response_format':{'type':'json_object'},
+                              'messages':[{'role':'system','content':sys_msg},{'role':'user','content':user_msg}]})
+                    if r.status_code>=400:raise HTTPException(502,f'OpenAI lỗi {r.status_code}: {r.text[:160]}')
+                    txt=r.json()['choices'][0]['message']['content']
+                else:
+                    model=cfg.get('model','gemini-2.5-flash')
+                    r=await client.post(f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent',
+                        params={'key':key},
+                        json={'systemInstruction':{'parts':[{'text':sys_msg}]},
+                              'contents':[{'parts':[{'text':user_msg}]}],
+                              'generationConfig':{'responseMimeType':'application/json'}})
+                    if r.status_code>=400:raise HTTPException(502,f'Gemini lỗi {r.status_code}: {r.text[:160]}')
+                    txt=r.json()['candidates'][0]['content']['parts'][0]['text']
+        m=re.search(r'\{[\s\S]*\}',txt)
+        return json.loads(m.group(0) if m else txt)
     except HTTPException:raise
     except Exception as e:raise HTTPException(502,f'Lỗi gọi AI: {str(e)[:160]}')
 

@@ -2028,34 +2028,40 @@ function show() {
         Kiểm tra cập nhật
       </button>
       <hr />
-      <h3>Trợ lý AI (Gemini / OpenAI)</h3>
+      <h3>Trợ lý AI (Đăng nhập như AI Hub · không cần API)</h3>
       <p>
         Trạng thái:{" "}
         <b>
           {aiCfg.configured
-            ? `Đã cấu hình (${aiCfg.provider} · ${aiCfg.model})`
-            : "Chưa nhập khóa API"}
+            ? `Đã sẵn sàng (${aiCfg.provider === "codex" ? "ChatGPT đã đăng nhập" : aiCfg.provider})`
+            : "Chưa đăng nhập / chưa cấu hình"}
         </b>
       </p>
       <div className="grid">
         <label>
-          Nhà cung cấp
+          Nguồn AI
           <select
             value={aiCfg.provider}
             onChange={(e) => {
               aiCfg.provider = e.target.value;
               aiCfg.model =
-                aiCfg.provider === "ollama"
-                  ? "qwen2.5:3b"
-                  : aiCfg.provider === "openai"
-                    ? "gpt-4o-mini"
-                    : "gemini-2.5-flash";
+                aiCfg.provider === "codex"
+                  ? "chatgpt-login"
+                  : aiCfg.provider === "claude"
+                    ? "claude-login"
+                    : aiCfg.provider === "ollama"
+                      ? "qwen2.5:3b"
+                      : aiCfg.provider === "openai"
+                        ? "gpt-4o-mini"
+                        : "gemini-2.5-flash";
               draw();
             }}
           >
+            <option value="codex">ChatGPT (Đăng nhập · không cần API)</option>
+            <option value="claude">Claude (Đăng nhập · không cần API)</option>
+            <option value="ollama">Ollama cục bộ (Không cần API)</option>
             <option value="gemini">Google Gemini (API)</option>
             <option value="openai">OpenAI (API)</option>
-            <option value="ollama">Ollama cục bộ (Không cần API)</option>
           </select>
         </label>
         <label>
@@ -2069,7 +2075,7 @@ function show() {
           />
         </label>
       </div>
-      {aiCfg.provider !== "ollama" && (
+      {(aiCfg.provider === "gemini" || aiCfg.provider === "openai") && (
         <input
           className="wide"
           type="password"
@@ -2086,8 +2092,21 @@ function show() {
         />
       )}
       <button className="primary" onClick={() => job(saveAiConfig)}>
-        Lưu khóa AI
+        {aiCfg.provider === "codex" || aiCfg.provider === "claude"
+          ? "Lưu & kiểm tra đăng nhập"
+          : "Lưu cấu hình AI"}
       </button>
+      {(aiCfg.provider === "codex" || aiCfg.provider === "claude") && (
+        <p>
+          Nếu chưa đăng nhập hoặc hết hạn, chạy{" "}
+          <b>
+            {aiCfg.provider === "codex"
+              ? "Dang-nhap-ChatGPT.bat"
+              : "Dang-nhap-Claude.bat"}
+          </b>{" "}
+          trong thư mục phần mềm rồi bấm nút kiểm tra lại.
+        </p>
+      )}
       <hr />
       <h3>Âm thanh WAV · PCM 16-bit mono</h3>
       <select
@@ -2267,7 +2286,7 @@ async function checkLatestVersion() {
   }
 }
 let pairingEnabled = false,
-  aiCfg = { configured: false, provider: "gemini", model: "gemini-2.5-flash" },
+  aiCfg = { configured: false, provider: "codex", model: "chatgpt-login" },
   aiKeyInput = "",
   aiPrompt = "";
 async function loadAiConfig() {
