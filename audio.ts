@@ -149,6 +149,45 @@ export function join(parts) {
   parts.forEach(({ a }, i) => y.set(a, Math.round(marks[i][0] * rate)));
   return { y, marks };
 }
+export function denoise(x: Float32Array, r = rate) {
+  if (x.length < 480) return x;
+  // 85 Hz first-order high-pass filter to remove rumble, wind, and AC hum.
+  let out = new Float32Array(x.length),
+    alpha = 1 / (1 + (2 * Math.PI * 85) / r),
+    prevX = 0,
+    prevY = 0;
+  for (let i = 0; i < x.length; i++) {
+    prevY = alpha * (prevY + x[i] - prevX);
+    prevX = x[i];
+    out[i] = prevY;
+  }
+  let step = Math.max(120, Math.round(r * 0.01)),
+    frames = Math.floor(out.length / step);
+  if (frames < 10) return out;
+  let rms = new Float32Array(frames);
+  for (let i = 0; i < frames; i++) {
+    let s = 0,
+      off = i * step;
+    for (let k = 0; k < step; k++) s += out[off + k] ** 2;
+    rms[i] = Math.sqrt(s / step);
+  }
+  let sorted = Float32Array.from(rms).sort(),
+    floor = sorted[Math.floor(frames * 0.15)],
+    peak = sorted[frames - 1];
+  if (peak <= floor * 2.2 || peak < 0.01) return out;
+  let thr = Math.min(peak * 0.12, Math.max(0.004, floor * 2.6)),
+    gain = 1;
+  for (let i = 0; i < frames; i++) {
+    let target = rms[i] >= thr ? 1 : 0.06;
+    let coeff = target > gain ? 0.5 : 0.12;
+    let off = i * step;
+    for (let k = 0; k < step; k++) {
+      gain += (target - gain) * (coeff / step) * 8;
+      out[off + k] *= gain;
+    }
+  }
+  return out;
+}
 // Detect separated phrases by finding gaps of at least 150 ms.
 export function gaps(x: Float32Array, label: string) {
   let env = [];

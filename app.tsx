@@ -43,7 +43,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { zipSync, unzipSync, strToU8, strFromU8 } from "fflate";
-import { gaps, rate, wav, decode, inspect, edit, join, pitch } from "./audio";
+import { gaps, rate, wav, decode, inspect, edit, join, pitch, denoise } from "./audio";
 import "./style.css";
 const root = createRoot(document.getElementById("root")!),
   uid = () => crypto.randomUUID(),
@@ -72,6 +72,7 @@ let db,
   mood = "Dịu dàng",
   auto = true,
   autoEmotions = true,
+  autoDenoise = true,
   count = false,
   karaoke = false,
   karaokeBeat: Blob | null = null,
@@ -354,6 +355,10 @@ function wave(a, live = false) {
 async function receive(b, source = "Nhập tệp") {
   let a = await decode(b);
   if (!a.length) throw Error("Tệp trống");
+  if (autoDenoise && !source.includes("AI")) {
+    a = denoise(a);
+    b = wav(a);
+  }
   draft = {
     label: word,
     blob: b,
@@ -1295,6 +1300,18 @@ function show() {
             <label>
               <input
                 type="checkbox"
+                checked={autoDenoise}
+                onChange={() => {
+                  autoDenoise = !autoDenoise;
+                  draw();
+                }}
+              />{" "}
+              Tự động lọc tạp âm nền
+            </label>
+            <br />
+            <label>
+              <input
+                type="checkbox"
                 checked={karaoke}
                 onChange={() => {
                   karaoke = !karaoke;
@@ -1500,6 +1517,33 @@ function show() {
               <button onClick={() => job(() => splitGaps(a))}>
                 Tách theo khoảng nghỉ
               </button>
+              {musicReady && human(a) && (
+                <button
+                  onClick={() =>
+                    job(async () => {
+                      let form = new FormData();
+                      form.append("audio", a.blob, "clip.wav");
+                      let z = unzipSync(
+                        new Uint8Array(
+                          await (await musicCall("split", form)).arrayBuffer(),
+                        ),
+                      );
+                      let clean = new Blob([z["voice.wav"] as any], {
+                        type: "audio/wav",
+                      });
+                      let pcm = await decode(clean);
+                      Object.assign(a, {
+                        blob: wav(pcm),
+                        ...inspect(pcm),
+                        time: Date.now(),
+                      });
+                      update();
+                    })
+                  }
+                >
+                  Lọc sạch tạp âm (AI)
+                </button>
+              )}
               {human(a) && (
                 <button onClick={() => job(() => expandEmotions(a))}>
                   <Sparkles />
