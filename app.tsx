@@ -80,6 +80,9 @@ let db,
   karaokeBeatName = "",
   karaokePlayer = new Audio(),
   karaokeUrl = "",
+  karaokeStart = 0,
+  karaokePace = 2.0,
+  karaokeTimer: any = null,
   queue = [],
   draft: any,
   replaceId = "",
@@ -399,6 +402,8 @@ function closeMic() {
   ctx?.close();
   ctx = null;
   karaokePlayer.pause();
+  clearInterval(karaokeTimer);
+  karaokeTimer = null;
   if (karaokeUrl) {
     URL.revokeObjectURL(karaokeUrl);
     karaokeUrl = "";
@@ -457,6 +462,13 @@ async function record() {
           },
         };
         mode = "Đang thu";
+        if (karaoke) {
+          karaokeStart = performance.now();
+          clearInterval(karaokeTimer);
+          karaokeTimer = setInterval(() => {
+            if (mode === "Đang thu" && page === 2) draw();
+          }, 100);
+        }
         draw();
         return;
       }
@@ -507,6 +519,13 @@ async function record() {
       void karaokePlayer.play().catch(() => {});
     }
     mode = "Đang thu";
+    if (karaoke) {
+      karaokeStart = performance.now();
+      clearInterval(karaokeTimer);
+      karaokeTimer = setInterval(() => {
+        if (mode === "Đang thu" && page === 2) draw();
+      }, 100);
+    }
     draw();
   } catch (e: any) {
     closeMic();
@@ -1120,36 +1139,107 @@ function show() {
               </button>
             )}
           </div>
-          <textarea
-            aria-label="Nội dung cần đọc"
-            disabled={!!mode}
-            className={word.length > 14 || karaoke ? "long" : "short"}
-            rows={karaoke ? 4 : 2}
-            placeholder={
-              karaoke
-                ? "Nhập lời bài hát để hát liên tục (mỗi câu một dòng)…"
-                : "Nhập câu của bạn"
-            }
-            value={word}
-            onChange={(e) => {
-              word = e.target.value;
-              draw();
-            }}
-            onBlur={() => save()}
-          />
-          {karaoke && (
-            <div className="row between">
-              <small>
-                {karaokeBeatName
-                  ? "Nhạc nền: " + karaokeBeatName
-                  : "Nhạc nền karaoke (đeo tai nghe, tùy chọn)"}
-              </small>
-              {pick("Chọn nhạc nền", "audio/*", (f) => {
-                karaokeBeat = f;
-                karaokeBeatName = f.name;
+          {karaoke && mode === "Đang thu" ? (
+            (() => {
+              let lines = word.split(/\r?\n/),
+                elapsed = Math.max(0, (performance.now() - karaokeStart) / 1000),
+                activeIdx = Math.floor(elapsed * karaokePace),
+                cursor = 0,
+                totalWords = word.trim().split(/\s+/).filter(Boolean).length;
+              return (
+                <div
+                  style={{
+                    padding: "14px",
+                    borderRadius: "14px",
+                    background: "rgba(36, 121, 93, 0.08)",
+                    lineHeight: 1.9,
+                    fontSize: "1.12rem",
+                  }}
+                >
+                  <small>
+                    ⏱ {elapsed.toFixed(1)}s · Chữ {Math.min(activeIdx + 1, Math.max(1, totalWords))} / {totalWords}
+                  </small>
+                  {lines.map((ln, li) => {
+                    let tokens = ln.trim().split(/\s+/).filter(Boolean);
+                    return (
+                      <div key={li}>
+                        {tokens.map((tok, ti) => {
+                          let idx = cursor++;
+                          let isNow = idx === activeIdx,
+                            isDone = idx < activeIdx;
+                          return (
+                            <span
+                              key={ti}
+                              style={{
+                                display: "inline-block",
+                                margin: "2px 4px",
+                                padding: "1px 7px",
+                                borderRadius: "8px",
+                                background: isNow ? "#24795d" : "transparent",
+                                color: isNow ? "#fff" : isDone ? "#24795d" : "inherit",
+                                fontWeight: isNow ? 700 : 500,
+                                opacity: isDone ? 0.65 : 1,
+                              }}
+                            >
+                              {tok}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()
+          ) : (
+            <textarea
+              aria-label="Nội dung cần đọc"
+              disabled={!!mode}
+              className={word.length > 14 || karaoke ? "long" : "short"}
+              rows={karaoke ? 4 : 2}
+              placeholder={
+                karaoke
+                  ? "Nhập lời bài hát để hát liên tục (mỗi câu một dòng)…"
+                  : "Nhập câu của bạn"
+              }
+              value={word}
+              onChange={(e) => {
+                word = e.target.value;
                 draw();
-              })}
-            </div>
+              }}
+              onBlur={() => save()}
+            />
+          )}
+          {karaoke && (
+            <>
+              <div className="row between">
+                <small>
+                  {karaokeBeatName
+                    ? "Nhạc nền: " + karaokeBeatName
+                    : "Nhạc nền karaoke (đeo tai nghe, tùy chọn)"}
+                </small>
+                {pick("Chọn nhạc nền", "audio/*", (f) => {
+                  karaokeBeat = f;
+                  karaokeBeatName = f.name;
+                  draw();
+                })}
+              </div>
+              <label className="slider">
+                Tốc độ nhảy chữ karaoke{" "}
+                <b>{karaokePace.toFixed(1)} chữ/giây</b>
+                <input
+                  type="range"
+                  min="0.8"
+                  max="4.0"
+                  step="0.1"
+                  value={karaokePace}
+                  onChange={(e) => {
+                    karaokePace = +e.target.value;
+                    draw();
+                  }}
+                />
+              </label>
+            </>
           )}
           <select
             value={mood}
