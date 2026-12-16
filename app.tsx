@@ -1403,6 +1403,16 @@ function show() {
                   >
                     Tất cả ({p.samples.length})
                   </button>
+                  <button
+                    className={filter === "Nhạc" ? "primary" : ""}
+                    onClick={() => {
+                      filter = "Nhạc";
+                      draw();
+                    }}
+                  >
+                    Nhạc & giọng đã tách (
+                    {p.samples.filter((s) => s.source?.startsWith("Nhạc")).length})
+                  </button>
                   {list.map((w) => (
                     <button
                       key={w.label}
@@ -1507,7 +1517,11 @@ function show() {
           </section>
         )}
         {p.samples
-          .filter((a) => key(a.name + " " + a.mood).includes(key(filter)))
+          .filter((a) =>
+            filter === "Nhạc"
+              ? a.source?.startsWith("Nhạc")
+              : key(a.name + " " + a.mood).includes(key(filter)),
+          )
           .map((a) => (
             <section key={a.id}>
               <b>{a.name}</b> · {a.mood} · {a.source}{" "}
@@ -3688,6 +3702,43 @@ function songPanel() {
       </p>
       {musicReady && pick("Tách bài hát", "audio/*", (f) => loadSong(f, true))}
       {pick("Nhập giọng mẫu", "audio/*", (f) => loadSong(f, false))}
+      {(() => {
+        let savedGuides = p.samples.filter(
+          (s) =>
+            s.source === "Nhạc" &&
+            (s.name.startsWith("Giọng tách") || s.name.startsWith("Giọng mẫu")),
+        );
+        if (!savedGuides.length) return null;
+        return (
+          <select
+            aria-label="Bài đã tách đã lưu"
+            value={o.guide || ""}
+            onChange={(e) => {
+              let g = getSample(e.target.value);
+              if (!g) return;
+              let title = g.name.replace(/^Giọng (tách|mẫu) · /, "");
+              let matchedBed = p.samples.find(
+                (s) => s.source === "Nhạc" && s.name === "Nhạc nền · " + title,
+              );
+              o.guide = g.id;
+              o.bed = matchedBed ? matchedBed.id : "";
+              o.start = 0;
+              o.end = Math.min(g.dur, 30);
+              o.curve = [];
+              o.lyric = [];
+              update();
+              void job(() => detectSegmentsFor(g).then(() => update()));
+            }}
+          >
+            <option value="">Chọn lại bài đã tách / đã lưu…</option>
+            {savedGuides.map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.name} ({g.dur.toFixed(1)}s)
+              </option>
+            ))}
+          </select>
+        );
+      })()}
       <p>
         Chọn bài có quyền sử dụng, tối đa 6 phút. Nếu đã có giọng hát riêng,
         dùng Nhập giọng mẫu.
@@ -3701,7 +3752,7 @@ function songPanel() {
               <button
                 onClick={() => download(v.blob, v.blob.name || v.name + ".wav")}
               >
-                Tải tệp
+                Lưu tệp WAV
               </button>
             </div>
           ))}
