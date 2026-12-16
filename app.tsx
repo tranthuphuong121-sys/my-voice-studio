@@ -3124,6 +3124,100 @@ async function processSong(op) {
   update();
   await play(blob);
 }
+async function autoFollowFromBank() {
+  let o = stateSong(),
+    a = getSample(o.guide);
+  if (!a) return;
+  let person = data.people.find((v) => v.id === singerId) || p;
+  if (!singerId) singerId = person.id;
+  if (!o.curve.length) await processSong("pitch");
+  let guide = await region(a, o);
+  if (!o.lyric?.length) {
+    if (!ai) throw Error("Cần bật máy chủ AI (WiFi.bat/Music.bat) để nhận lời bài hát.");
+    busy = "Đang nhận lời từng chữ từ bài hát…";
+    draw();
+    let f = new FormData();
+    f.append("audio", wav(guide), "guide.wav");
+    let r = await studioFetch("/words", {
+      method: "POST",
+      headers: { "X-Studio": "local" },
+      body: f,
+    });
+    if (!r.ok) throw Error((await r.text()).slice(0, 300));
+    o.lyric = (await r.json()).filter(
+      (t) => t.start < o.end - o.start && t.end > t.start,
+    );
+  }
+  if (!o.lyric?.length) throw Error("Không nhận được lời trong đoạn này.");
+  let findTake = (wName) =>
+    person.samples
+      .filter((s) => !s.source.startsWith("Nhạc") && key(s.name) === key(wName))
+      .sort(
+        (x, y) =>
+          Number(human(y)) - Number(human(x)) || (y.time || 0) - (x.time || 0),
+      )[0];
+  let missing: string[] = [];
+  let chosen = o.lyric.map((w) => {
+    let s = findTake(w.name);
+    if (!s) missing.push(w.name);
+    return { w, s };
+  });
+  if (missing.length === o.lyric.length)
+    throw Error(
+      "Kho của " + person.name + " chưa có chữ nào trong đoạn này: " + [...new Set(missing)].join(", "),
+    );
+  if (
+    missing.length &&
+    !confirm(
+      "Còn thiếu " +
+        missing.length +
+        " chữ (" +
+        [...new Set(missing)].slice(0, 8).join(", ") +
+        "). Vẫn tự ghép các chữ đã có?",
+    )
+  )
+    return;
+  if (
+    !confirm(
+      "Tự ghép từ kho chữ của " +
+        person.name +
+        " vào đoạn hát này? Tôi có quyền dùng các bản thu và có sự đồng ý của người giám hộ khi cần.",
+    )
+  )
+    return;
+  busy = "Đang tự ghép kho chữ theo giai điệu…";
+  draw();
+  let takeBuf = new Float32Array(guide.length);
+  for (let { w, s } of chosen) {
+    if (!s) continue;
+    let pcm = (await decode(s.blob)).slice(
+      Math.round(s.start * rate),
+      Math.round(s.end * rate),
+    );
+    let slot = Math.max(2400, Math.round((w.end - w.start) * rate));
+    let spd = Math.min(2.0, Math.max(0.5, pcm.length / slot));
+    let fit = edit(pcm, { speed: spd, pitch: 0, vol: 1 });
+    let at = Math.max(0, Math.round(w.start * rate));
+    for (let i = 0; i < fit.length && at + i < takeBuf.length; i++)
+      takeBuf[at + i] += fit[i];
+  }
+  let form = new FormData();
+  form.append("audio", wav(guide), "guide.wav");
+  form.append("take", wav(takeBuf), "take.wav");
+  for (let k of ["strength", "shift", "glide", "vibrato"])
+    form.append(k, String(o[k]));
+  let blob = await (await musicCall("follow", form)).blob();
+  let result = songAsset(
+    blob,
+    "Ghép kho · " + person.name + " · " + o.start.toFixed(2) + "s",
+    guide.length / rate,
+  );
+  result.source = "Nhạc · WORLD";
+  p.samples.unshift(result);
+  o.levels.push({ id: result.id, at: o.start, gain: 95, mute: false });
+  update();
+  await play(blob);
+}
 async function mixSong(action) {
   let o = stateSong(),
     parts = [],
@@ -3431,6 +3525,9 @@ function songPanel() {
                 onClick={() => job(() => processSong("follow"))}
               >
                 Tạo và thêm lớp hát
+              </button>
+              <button onClick={() => job(autoFollowFromBank)}>
+                Tự ghép từ kho chữ của {person?.name || p.name}
               </button>
               <p>
                 Đổi người rồi tạo thêm ở cùng mốc để song ca. Lớp hát lưu trong
@@ -3749,6 +3846,28 @@ function readPanel() {
     m.rows.forEach((w) => (w.note += n));
     modify();
   }
+  function importFromSongPanel() {
+    const so = stateSong();
+    if (!so.lyric?.length)
+      return alert("Chưa có lời tách từ Phòng hát. Hãy đo nốt/lời ở Phòng hát trước.");
+    m.lyrics = so.lyric.map((w) => w.name).join(" ");
+    mapWords();
+    const beatSec = 60 / (m.bpm || 100);
+    m.rows = m.rows.map((w, i) => {
+      const lw = so.lyric[i];
+      if (!lw) return w;
+      const voiced = (so.curve || [])
+        .slice(Math.round(lw.start * 100), Math.round(lw.end * 100))
+        .filter((x) => x > 0)
+        .sort((x, y) => x - y);
+      const hz = voiced[Math.floor(voiced.length / 2)];
+      const n = hz ? Math.max(40, Math.min(84, Math.round(69 + 12 * Math.log2(hz / 440)))) : w.note;
+      const beats = Math.max(0.5, Math.min(4, Math.round(((lw.end - lw.start) / beatSec) * 2) / 2));
+      return { ...w, note: n, duration: beats };
+    });
+    m.guideLabel = "Phòng hát (" + so.start.toFixed(1) + "s–" + so.end.toFixed(1) + "s)";
+    modify();
+  }
   return (
     <section className="readpanel">
       <small>PHÒNG HÁT · 1.9</small>
@@ -3766,6 +3885,11 @@ function readPanel() {
         <textarea aria-label="Lời bài hát từ mẫu thu" defaultValue={m.lyrics}
           onChange={e => { m.lyrics = e.target.value; m.rows = []; delete m.guideLabel; melodyPreview = null; draw(); }} />
         <button onClick={() => job(async () => mapWords())}>Ghép theo lời</button>
+        {stateSong().lyric?.length > 0 && (
+          <button className="primary" onClick={() => job(async () => importFromSongPanel())}>
+            Lấy lời & nốt từ Phòng hát
+          </button>
+        )}
         {!!m.rows.length && <>
           <label>Giai điệu mẫu (tùy chọn)
             <input type="file" accept="audio/*,.wav,.mp3,.m4a" aria-label="Tải giai điệu mẫu"
