@@ -4825,8 +4825,12 @@ function composerPanel() {
     if (res.caption) c.extra = String(res.caption).slice(0, 350);
     c.lyrics = sunoLyrics.trim();
     if (online) {
-      await create();
-      return;
+      try {
+        await create();
+        return;
+      } catch (e: any) {
+        if (!String(e?.message || "").includes("ACE-Step")) throw e;
+      }
     }
     let m = (j.melody ??= {
       id: "",
