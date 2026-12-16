@@ -88,7 +88,7 @@ async def ai_assist(request:Request):
         "lyrics (chuỗi lời bài hát/câu nói tiếng Việt), "
         "emotion (1 trong: Bình thường, Dịu dàng, Vui vẻ, Yêu thương, Trìu mến, Xúc động, Hạnh phúc, Phấn khích, Buồn, Nghẹn ngào, Tức giận, Nghiêm túc, Ngạc nhiên, Lo lắng, Hồi hộp, Hài hước, Thì thầm, Kể chuyện), "
         "bpm (số nguyên 65-170 phù hợp phong cách), "
-        "style (số nguyên 0-7 tương ứng: 0=Acoustic, 1=Vpop, 2=Ballad, 3=Lofi, 4=Ru ngủ/Nhẹ nhàng, 5=Dân ca/Bolero, 6=EDM/Sôi động, 7=Rock/Nhanh), "
+        "style (số nguyên 0-7 tương ứng: 0=Ballad, 1=Acoustic, 2=V-pop, 3=Bolero, 4=Lo-fi, 5=EDM, 6=Rock, 7=Ru ngủ), "
         "caption (mô tả bản phối tiếng Anh chi tiết kiểu Suno: nhạc cụ, nhịp, không khí), "
         "notes (mảng số nguyên MIDI 52-76 cho giai điệu từng tiếng trong lời, tối đa 32 phần tử), "
         "durations (mảng số 0.5, 1, 1.5, hoặc 2 độ dài phách tương ứng mỗi nốt)."

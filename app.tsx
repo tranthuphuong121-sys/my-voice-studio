@@ -4267,7 +4267,7 @@ function readPanel() {
       const hz = voiced[Math.floor(voiced.length / 2)];
       const n = hz ? Math.max(40, Math.min(84, Math.round(69 + 12 * Math.log2(hz / 440)))) : w.note;
       const beats = Math.max(0.5, Math.min(4, Math.round(((lw.end - lw.start) / beatSec) * 2) / 2));
-      return { ...w, note: n, duration: beats };
+      return { ...w, note: n, beats };
     });
     m.guideLabel = "Phòng hát (" + so.start.toFixed(1) + "s–" + so.end.toFixed(1) + "s)";
     modify();
@@ -4863,17 +4863,20 @@ function composerPanel() {
     let findSample = (w) =>
       samplesList.find((s) => key(s.name) === key(w)) || samplesList[0];
     if (!samplesList.length) {
-      let beatOnly = wav(
-        arrange(
-          words.map((_, i) => ({
-            note: Math.max(48, Math.min(76, Number(notesArr[i % notesArr.length]) || 60)),
-            duration: Math.max(0.5, Math.min(2, Number(dursArr[i % dursArr.length]) || 1)),
-          })),
-          bpm,
-          st,
-        ),
+      let beatPcm = arrange(
+        words.map((_, i) => ({
+          note: Math.max(48, Math.min(76, Number(notesArr[i % notesArr.length]) || 60)),
+          beats: Math.max(0.5, Math.min(2, Number(dursArr[i % dursArr.length]) || 1)),
+        })),
+        bpm,
+        st,
       );
-      let a = songAsset(beatOnly, "Nhạc kiểu Suno · " + sunoStyle.slice(0, 28), 8);
+      let beatOnly = wav(beatPcm);
+      let a = songAsset(
+        beatOnly,
+        "Nhạc kiểu Suno · " + sunoStyle.slice(0, 28),
+        beatPcm.length / rate,
+      );
       p.samples.unshift(a);
       setSunoResult(a.name, beatOnly, `${styles[st][0]} · ${bpm} BPM (Nhạc nền)`);
       update();
@@ -4884,7 +4887,7 @@ function composerPanel() {
       name: w,
       sampleId: findSample(w)?.id || "",
       note: Math.max(48, Math.min(76, Number(notesArr[i % notesArr.length]) || 60)),
-      duration: Math.max(0.5, Math.min(2, Number(dursArr[i % dursArr.length]) || 1)),
+      beats: Math.max(0.5, Math.min(2, Number(dursArr[i % dursArr.length]) || 1)),
     }));
     m.rows = builtRows;
     let parts: Float32Array[] = [],
@@ -4903,7 +4906,7 @@ function composerPanel() {
         start: total / rate,
         end: (total + seg.length) / rate,
         note: r.note,
-        duration: r.duration,
+        beats: r.beats,
       });
       total += seg.length;
     }
@@ -4916,10 +4919,12 @@ function composerPanel() {
     let outSong = await offlineSong(joined, { ...m, rows: score });
     melodyPreview = { project: j, score: JSON.stringify(m), ...outSong };
     await remix(melodyPreview, m);
+    let mixDur =
+      builtRows.reduce((acc, r) => acc + (r.beats * 60) / bpm, 0) || 8;
     let mixA = songAsset(
       melodyPreview.mix,
       "Suno · " + sunoStyle.slice(0, 28),
-      8,
+      mixDur,
     );
     mixA.source = "Nhạc · Suno AI";
     p.samples.unshift(mixA);
