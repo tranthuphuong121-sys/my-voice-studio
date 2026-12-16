@@ -82,6 +82,8 @@ let db,
   raf,
   player = new Audio(),
   url = "",
+  songSegsGuide = "",
+  songSegs: { start: number; end: number }[] = [],
   filter = "",
   selected = 0,
   undos = [],
@@ -234,6 +236,12 @@ function go(n) {
   draw();
   window.scrollTo(0, 0);
 }
+player.ontimeupdate = () => {
+  if (page === 5 && url) draw();
+};
+player.onended = () => {
+  if (page === 5) draw();
+};
 async function play(b) {
   stop();
   player.src = url = URL.createObjectURL(b);
@@ -2941,6 +2949,56 @@ function songPanel() {
   let o = stateSong(),
     a = getSample(o.guide),
     bed = getSample(o.bed);
+  if (a && songSegsGuide !== a.id) {
+    songSegsGuide = a.id;
+    songSegs = [];
+  }
+  async function measureSegments() {
+    if (!a) return;
+    let pcm = await decode(a.blob),
+      step = Math.round(rate * 0.02),
+      frames = Math.floor(pcm.length / step),
+      rms = new Float32Array(frames),
+      peak = 0;
+    for (let i = 0; i < frames; i++) {
+      let s = 0,
+        off = i * step;
+      for (let k = 0; k < step; k++) s += pcm[off + k] ** 2;
+      rms[i] = Math.sqrt(s / step);
+      if (rms[i] > peak) peak = rms[i];
+    }
+    let thr = Math.max(0.008, peak * 0.04),
+      raw: { start: number; end: number }[] = [],
+      on = -1;
+    for (let i = 0; i < frames; i++) {
+      if (rms[i] >= thr && on < 0) on = i;
+      else if (rms[i] < thr && on >= 0) {
+        raw.push({ start: on * 0.02, end: i * 0.02 });
+        on = -1;
+      }
+    }
+    if (on >= 0) raw.push({ start: on * 0.02, end: frames * 0.02 });
+    let merged: { start: number; end: number }[] = [];
+    for (let seg of raw) {
+      let prev = merged[merged.length - 1];
+      if (prev && seg.start - prev.end < 0.35 && seg.end - prev.start <= 28)
+        prev.end = seg.end;
+      else merged.push({ ...seg });
+    }
+    songSegs = merged
+      .filter((s) => s.end - s.start >= 0.25)
+      .map((s) => ({
+        start: +Math.max(0, s.start - 0.05).toFixed(2),
+        end: +Math.min(a.dur, s.end + 0.08).toFixed(2),
+      }));
+    if (songSegs.length) {
+      o.start = songSegs[0].start;
+      o.end = Math.min(a.dur, songSegs[0].end);
+      o.curve = [];
+      o.lyric = [];
+      update();
+    } else alert("Không phát hiện rõ các đoạn hát.");
+  }
   let person = data.people.find((v) => v.id === singerId);
   let notes = o.curve
     .filter((f) => f > 0)
@@ -3004,6 +3062,77 @@ function songPanel() {
             {clock("start", "Từ")}
             {clock("end", "Đến")}
           </div>
+          {url && (
+            <div>
+              <div className="row between">
+                <small>
+                  Đang phát: <b>{player.currentTime.toFixed(2)}s</b> /{" "}
+                  {(player.duration || a.dur).toFixed(2)}s
+                </small>
+                <button
+                  onClick={() => {
+                    if (player.paused) void player.play();
+                    else player.pause();
+                    draw();
+                  }}
+                >
+                  {player.paused ? "Tiếp tục" : "Tạm dừng"}
+                </button>
+              </div>
+              <input
+                type="range"
+                min="0"
+                max={player.duration || a.dur}
+                step="0.01"
+                value={player.currentTime || 0}
+                onChange={(e) => {
+                  player.currentTime = +e.target.value;
+                  draw();
+                }}
+              />
+              <div>
+                <button onClick={() => stamp("start", +player.currentTime.toFixed(2))}>
+                  Đặt Từ ({player.currentTime.toFixed(2)}s)
+                </button>
+                <button onClick={() => stamp("end", +player.currentTime.toFixed(2))}>
+                  Đặt Đến ({player.currentTime.toFixed(2)}s)
+                </button>
+              </div>
+            </div>
+          )}
+          <button onClick={() => job(measureSegments)}>
+            Đo thời gian từng đoạn
+          </button>
+          {songSegs.length > 0 && (
+            <div>
+              <p>
+                Tìm thấy <b>{songSegs.length}</b> đoạn hát (chạm để chọn mốc Từ–Đến):
+              </p>
+              <div>
+                {songSegs.map((s, i) => (
+                  <button
+                    key={i}
+                    className={
+                      Math.abs(o.start - s.start) < 0.05 &&
+                      Math.abs(o.end - s.end) < 0.05
+                        ? "primary"
+                        : ""
+                    }
+                    onClick={() => {
+                      o.start = s.start;
+                      o.end = s.end;
+                      o.curve = [];
+                      o.lyric = [];
+                      update();
+                    }}
+                  >
+                    Đoạn {i + 1}: {s.start.toFixed(2)}s – {s.end.toFixed(2)}s (
+                    {(s.end - s.start).toFixed(2)}s)
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <button
             onClick={() => job(async () => play(wav(await region(a, o))))}
           >
