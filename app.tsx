@@ -2994,10 +2994,10 @@ function stateSong() {
       bed: "",
       start: 0,
       end: 0,
-      strength: 90,
+      strength: 100,
       shift: 0,
       vibrato: 0,
-      glide: 20,
+      glide: 10,
       levels: [],
       bedVolume: 65,
       curve: [],
@@ -3063,6 +3063,54 @@ function chooseGuide(a, bed = null) {
   });
   return true;
 }
+async function detectSegmentsFor(a) {
+  if (!a) return [];
+  let pcm = await decode(a.blob),
+    step = Math.round(rate * 0.02),
+    frames = Math.floor(pcm.length / step),
+    rms = new Float32Array(frames),
+    peak = 0;
+  for (let i = 0; i < frames; i++) {
+    let s = 0,
+      off = i * step;
+    for (let k = 0; k < step; k++) s += pcm[off + k] ** 2;
+    rms[i] = Math.sqrt(s / step);
+    if (rms[i] > peak) peak = rms[i];
+  }
+  let thr = Math.max(0.008, peak * 0.04),
+    raw: { start: number; end: number }[] = [],
+    on = -1;
+  for (let i = 0; i < frames; i++) {
+    if (rms[i] >= thr && on < 0) on = i;
+    else if (rms[i] < thr && on >= 0) {
+      raw.push({ start: on * 0.02, end: i * 0.02 });
+      on = -1;
+    }
+  }
+  if (on >= 0) raw.push({ start: on * 0.02, end: frames * 0.02 });
+  let merged: { start: number; end: number }[] = [];
+  for (let seg of raw) {
+    let prev = merged[merged.length - 1];
+    if (prev && seg.start - prev.end < 0.35 && seg.end - prev.start <= 28)
+      prev.end = seg.end;
+    else merged.push({ ...seg });
+  }
+  songSegsGuide = a.id;
+  songSegs = merged
+    .filter((s) => s.end - s.start >= 0.25)
+    .map((s) => ({
+      start: +Math.max(0, s.start - 0.05).toFixed(2),
+      end: +Math.min(a.dur, s.end + 0.08).toFixed(2),
+    }));
+  let o = stateSong();
+  if (songSegs.length) {
+    o.start = songSegs[0].start;
+    o.end = Math.min(a.dur, songSegs[0].end);
+    o.curve = [];
+    o.lyric = [];
+  }
+  return songSegs;
+}
 async function loadSong(file, split) {
   if (!consent()) return;
   stop();
@@ -3075,7 +3123,10 @@ async function loadSong(file, split) {
   let name = file.name.replace(/\.[^.]+$/, "");
   if (!split) {
     let a = songAsset(file, "Giọng mẫu · " + name, buffer.duration);
-    if (chooseGuide(a)) p.samples.unshift(a);
+    if (chooseGuide(a)) {
+      p.samples.unshift(a);
+      await detectSegmentsFor(a);
+    }
   } else {
     let form = new FormData();
     // Keep both stereo channels when preparing PCM for the separator.
@@ -3102,7 +3153,10 @@ async function loadSong(file, split) {
         buffer.duration,
       ),
     );
-    if (chooseGuide(a, b)) p.samples.unshift(a, b);
+    if (chooseGuide(a, b)) {
+      p.samples.unshift(a, b);
+      await detectSegmentsFor(a);
+    }
   }
   update();
 }
@@ -3154,12 +3208,13 @@ async function processSong(op) {
   update();
   await play(blob);
 }
-async function autoFollowFromBank() {
+async function autoFollowFromBank(silent = false) {
   let o = stateSong(),
     a = getSample(o.guide);
   if (!a) return;
   let person = data.people.find((v) => v.id === singerId) || p;
   if (!singerId) singerId = person.id;
+  o.strength = 100;
   if (!o.curve.length) await processSong("pitch");
   let guide = await region(a, o);
   if (!o.lyric?.length) {
@@ -3178,7 +3233,10 @@ async function autoFollowFromBank() {
       (t) => t.start < o.end - o.start && t.end > t.start,
     );
   }
-  if (!o.lyric?.length) throw Error("Không nhận được lời trong đoạn này.");
+  if (!o.lyric?.length) {
+    if (silent) return;
+    throw Error("Không nhận được lời trong đoạn này.");
+  }
   let findTake = (wName) =>
     person.samples
       .filter((s) => !s.source.startsWith("Nhạc") && key(s.name) === key(wName))
@@ -3192,11 +3250,14 @@ async function autoFollowFromBank() {
     if (!s) missing.push(w.name);
     return { w, s };
   });
-  if (missing.length === o.lyric.length)
+  if (missing.length === o.lyric.length) {
+    if (silent) return;
     throw Error(
       "Kho của " + person.name + " chưa có chữ nào trong đoạn này: " + [...new Set(missing)].join(", "),
     );
+  }
   if (
+    !silent &&
     missing.length &&
     !confirm(
       "Còn thiếu " +
@@ -3208,14 +3269,15 @@ async function autoFollowFromBank() {
   )
     return;
   if (
+    !silent &&
     !confirm(
       "Tự ghép từ kho chữ của " +
         person.name +
-        " vào đoạn hát này? Tôi có quyền dùng các bản thu và có sự đồng ý của người giám hộ khi cần.",
+        " và chỉnh đúng cao độ bài hát? Tôi có quyền dùng các bản thu và có sự đồng ý của người giám hộ khi cần.",
     )
   )
     return;
-  busy = "Đang tự ghép kho chữ theo giai điệu…";
+  busy = "Đang tự ghép kho chữ theo đúng cao độ bài hát…";
   draw();
   let takeBuf = new Float32Array(guide.length);
   for (let { w, s } of chosen) {
@@ -3226,7 +3288,16 @@ async function autoFollowFromBank() {
     );
     let slot = Math.max(2400, Math.round((w.end - w.start) * rate));
     let spd = Math.min(2.0, Math.max(0.5, pcm.length / slot));
-    let fit = edit(pcm, { speed: spd, pitch: 0, vol: 1 });
+    let voiced = (o.curve || [])
+      .slice(Math.round(w.start * 100), Math.round(w.end * 100))
+      .filter((x) => x > 0)
+      .sort((x, y) => x - y);
+    let targetHz = voiced[Math.floor(voiced.length / 2)] || 0;
+    let semi =
+      targetHz > 0 && s.hz > 0
+        ? Math.max(-12, Math.min(12, 12 * Math.log2(targetHz / s.hz)))
+        : 0;
+    let fit = edit(pcm, { speed: spd, pitch: semi, vol: 1 });
     let at = Math.max(0, Math.round(w.start * rate));
     for (let i = 0; i < fit.length && at + i < takeBuf.length; i++)
       takeBuf[at + i] += fit[i];
@@ -3246,7 +3317,33 @@ async function autoFollowFromBank() {
   p.samples.unshift(result);
   o.levels.push({ id: result.id, at: o.start, gain: 95, mute: false });
   update();
-  await play(blob);
+  if (!silent) await play(blob);
+}
+async function autoFollowAllSegments() {
+  let o = stateSong(),
+    a = getSample(o.guide);
+  if (!a) return;
+  if (!songSegs.length) await detectSegmentsFor(a);
+  if (!songSegs.length) throw Error("Không tìm thấy đoạn hát nào.");
+  let person = data.people.find((v) => v.id === singerId) || p;
+  if (
+    !confirm(
+      "Tự động ghép toàn bộ " +
+        songSegs.length +
+        " đoạn hát bằng kho chữ của " +
+        person.name +
+        " theo đúng cao độ bài hát?",
+    )
+  )
+    return;
+  for (let seg of songSegs) {
+    o.start = seg.start;
+    o.end = seg.end;
+    o.curve = [];
+    o.lyric = [];
+    await autoFollowFromBank(true);
+  }
+  await mixSong("listen");
 }
 async function mixSong(action) {
   let o = stateSong(),
@@ -3285,50 +3382,9 @@ function songPanel() {
     songSegs = [];
   }
   async function measureSegments() {
-    if (!a) return;
-    let pcm = await decode(a.blob),
-      step = Math.round(rate * 0.02),
-      frames = Math.floor(pcm.length / step),
-      rms = new Float32Array(frames),
-      peak = 0;
-    for (let i = 0; i < frames; i++) {
-      let s = 0,
-        off = i * step;
-      for (let k = 0; k < step; k++) s += pcm[off + k] ** 2;
-      rms[i] = Math.sqrt(s / step);
-      if (rms[i] > peak) peak = rms[i];
-    }
-    let thr = Math.max(0.008, peak * 0.04),
-      raw: { start: number; end: number }[] = [],
-      on = -1;
-    for (let i = 0; i < frames; i++) {
-      if (rms[i] >= thr && on < 0) on = i;
-      else if (rms[i] < thr && on >= 0) {
-        raw.push({ start: on * 0.02, end: i * 0.02 });
-        on = -1;
-      }
-    }
-    if (on >= 0) raw.push({ start: on * 0.02, end: frames * 0.02 });
-    let merged: { start: number; end: number }[] = [];
-    for (let seg of raw) {
-      let prev = merged[merged.length - 1];
-      if (prev && seg.start - prev.end < 0.35 && seg.end - prev.start <= 28)
-        prev.end = seg.end;
-      else merged.push({ ...seg });
-    }
-    songSegs = merged
-      .filter((s) => s.end - s.start >= 0.25)
-      .map((s) => ({
-        start: +Math.max(0, s.start - 0.05).toFixed(2),
-        end: +Math.min(a.dur, s.end + 0.08).toFixed(2),
-      }));
-    if (songSegs.length) {
-      o.start = songSegs[0].start;
-      o.end = Math.min(a.dur, songSegs[0].end);
-      o.curve = [];
-      o.lyric = [];
-      update();
-    } else alert("Không phát hiện rõ các đoạn hát.");
+    if (!(await detectSegmentsFor(a)).length)
+      return alert("Không phát hiện rõ các đoạn hát.");
+    update();
   }
   let person = data.people.find((v) => v.id === singerId);
   let notes = o.curve
@@ -3556,8 +3612,11 @@ function songPanel() {
               >
                 Tạo và thêm lớp hát
               </button>
-              <button onClick={() => job(autoFollowFromBank)}>
-                Tự ghép từ kho chữ của {person?.name || p.name}
+              <button onClick={() => job(() => autoFollowFromBank(false))}>
+                Tự ghép đoạn này từ kho chữ ({person?.name || p.name})
+              </button>
+              <button className="primary" onClick={() => job(autoFollowAllSegments)}>
+                Tự động ghép cả bài theo đúng cao độ
               </button>
               <p>
                 Đổi người rồi tạo thêm ở cùng mốc để song ca. Lớp hát lưu trong
