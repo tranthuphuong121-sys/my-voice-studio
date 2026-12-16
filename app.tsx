@@ -164,7 +164,17 @@ function key(t) {
 function matches(t) {
   return p.samples
     .filter((a) => key(a.name) === key(t) && !a.source.startsWith("Nhạc"))
-    .sort((a, b) => Number(human(b)) - Number(human(a)));
+    .sort(
+      (a, b) =>
+        Number(human(b)) - Number(human(a)) || (b.time || 0) - (a.time || 0),
+    );
+}
+function refreshWordLinks(name, id) {
+  let k = key(name);
+  if (!k || !id) return;
+  for (let prj of p.projects)
+    for (let c of prj.words || [])
+      if (!c.pinned && key(c.name) === k) c.id = id;
 }
 function plan() {
   return [
@@ -476,8 +486,9 @@ async function saveAllCuts() {
   for (let a of cuts) {
     if (!a.name.trim() || a.end <= a.start) continue;
     let x = pcm.slice(a.start * rate, a.end * rate);
+    let id = uid();
     p.samples.unshift({
-      id: uid(),
+      id,
       parent: base.id,
       blob: wav(x),
       name: a.name.trim(),
@@ -486,6 +497,7 @@ async function saveAllCuts() {
       source: "Cắt · " + base.source,
       ...inspect(x),
     });
+    refreshWordLinks(a.name, id);
     saved++;
   }
   cuts = [];
@@ -535,6 +547,7 @@ function accept() {
   } else p.samples.unshift(a);
   const generated = a.source.includes("AI");
   const isKaraoke = karaoke && !generated;
+  if (!isKaraoke) refreshWordLinks(a.name, a.id);
   draft = null;
   if (generated) {
     if (key(a.name) === key(j.text)) {
@@ -1548,6 +1561,20 @@ function show() {
           <button className="primary" onClick={build}>
             Tách & ghép lại
           </button>
+          {j.words.length > 0 && (
+            <button
+              onClick={() => {
+                checkpoint();
+                for (let c of j.words) {
+                  delete c.pinned;
+                  c.id = matches(c.name)[0]?.id;
+                }
+                update();
+              }}
+            >
+              Lấy bản mới nhất
+            </button>
+          )}
           <button disabled={!undos.length} onClick={() => undo(undos, redos)}>
             <Undo2 />
             Hoàn tác
@@ -1595,6 +1622,7 @@ function show() {
                   onChange={(e) => {
                     checkpoint();
                     c.id = e.target.value;
+                    c.pinned = true;
                     update();
                   }}
                 >
@@ -1655,7 +1683,10 @@ function show() {
                         let t = matches(c.name).find(
                           (a) => a.mood === c.emotion,
                         );
-                        if (t) c.id = t.id;
+                        if (t) {
+                          c.id = t.id;
+                          c.pinned = true;
+                        }
                         express(c);
                         update();
                       }}
