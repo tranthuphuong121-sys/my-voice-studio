@@ -1089,6 +1089,14 @@ function show() {
             >
               ✨ AI viết lời
             </button>
+            {!mobile && (
+              <button
+                disabled={!!mode || !!busy}
+                onClick={() => openWebAI("gemini", aiPrompt || word)}
+              >
+                Mở Gemini
+              </button>
+            )}
           </div>
           <textarea
             aria-label="Nội dung cần đọc"
@@ -2037,12 +2045,17 @@ function show() {
             onChange={(e) => {
               aiCfg.provider = e.target.value;
               aiCfg.model =
-                aiCfg.provider === "openai" ? "gpt-4o-mini" : "gemini-2.5-flash";
+                aiCfg.provider === "ollama"
+                  ? "qwen2.5:3b"
+                  : aiCfg.provider === "openai"
+                    ? "gpt-4o-mini"
+                    : "gemini-2.5-flash";
               draw();
             }}
           >
-            <option value="gemini">Google Gemini</option>
-            <option value="openai">OpenAI</option>
+            <option value="gemini">Google Gemini (API)</option>
+            <option value="openai">OpenAI (API)</option>
+            <option value="ollama">Ollama cục bộ (Không cần API)</option>
           </select>
         </label>
         <label>
@@ -2056,20 +2069,22 @@ function show() {
           />
         </label>
       </div>
-      <input
-        className="wide"
-        type="password"
-        placeholder={
-          aiCfg.configured
-            ? "Đã có khóa (nhập khóa mới nếu muốn đổi)"
-            : "Dán khóa API Gemini hoặc OpenAI…"
-        }
-        value={aiKeyInput}
-        onChange={(e) => {
-          aiKeyInput = e.target.value;
-          draw();
-        }}
-      />
+      {aiCfg.provider !== "ollama" && (
+        <input
+          className="wide"
+          type="password"
+          placeholder={
+            aiCfg.configured
+              ? "Đã có khóa (nhập khóa mới nếu muốn đổi)"
+              : "Dán khóa API Gemini hoặc OpenAI…"
+          }
+          value={aiKeyInput}
+          onChange={(e) => {
+            aiKeyInput = e.target.value;
+            draw();
+          }}
+        />
+      )}
       <button className="primary" onClick={() => job(saveAiConfig)}>
         Lưu khóa AI
       </button>
@@ -2293,6 +2308,16 @@ async function askAiAssistant(task: string, promptText: string) {
   });
   if (!r.ok) throw Error((await r.text()).slice(0, 240));
   return await r.json();
+}
+function openWebAI(site: "gemini" | "chatgpt", topic: string) {
+  let saved = [...new Set(p.samples.filter((s) => !s.source?.startsWith("Nhạc")).map((s) => s.name))].slice(0, 40);
+  let msg =
+    `Hãy viết lời tiếng Việt ngắn gọn, dễ hát/đọc theo chủ đề: "${topic || "gia đình vui vẻ"}". ` +
+    (saved.length ? `Ưu tiên dùng các chữ tôi đã thu sẵn: ${saved.join(", ")}. ` : "") +
+    "Chỉ trả về lời bài hát (không giải thích thêm).";
+  void navigator.clipboard?.writeText(msg).catch(() => {});
+  window.open(site === "gemini" ? "https://gemini.google.com/app" : "https://chatgpt.com/", "_blank");
+  alert("Đã sao chép sẵn câu lệnh! Hãy dán (Ctrl+V) vào khung chat " + (site === "gemini" ? "Gemini" : "ChatGPT") + " đang mở rồi chép lời về.");
 }
 function draw() {
   root.render(

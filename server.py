@@ -38,7 +38,8 @@ def load_ai_cfg():
 def get_ai_cfg(request:Request):
     if request.client.host not in ('127.0.0.1','::1'):raise HTTPException(403)
     c=load_ai_cfg()
-    return {'configured':bool(c.get('apiKey')),'provider':c.get('provider','gemini'),'model':c.get('model','gemini-2.5-flash')}
+    prov=c.get('provider','gemini')
+    return {'configured':prov=='ollama' or bool(c.get('apiKey')),'provider':prov,'model':c.get('model','gemini-2.5-flash')}
 
 @app.post('/ai/config')
 async def set_ai_cfg(request:Request):
@@ -48,17 +49,19 @@ async def set_ai_cfg(request:Request):
     cur=load_ai_cfg()
     provider=body.get('provider',cur.get('provider','gemini'))
     key=str(body.get('apiKey','')).strip() or cur.get('apiKey','')
-    model=str(body.get('model','')).strip() or ('gemini-2.5-flash' if provider=='gemini' else 'gpt-4o-mini')
+    default_model='qwen2.5:3b' if provider=='ollama' else ('gpt-4o-mini' if provider=='openai' else 'gemini-2.5-flash')
+    model=str(body.get('model','')).strip() or default_model
     DATA_DIR.mkdir(exist_ok=True)
     AI_CFG.write_text(json.dumps({'provider':provider,'apiKey':key,'model':model},ensure_ascii=False,indent=2),'utf-8')
-    return {'configured':bool(key),'provider':provider,'model':model}
+    return {'configured':provider=='ollama' or bool(key),'provider':provider,'model':model}
 
 @app.post('/ai/assist')
 async def ai_assist(request:Request):
     import json,httpx
     cfg=load_ai_cfg()
+    prov=cfg.get('provider','gemini')
     key=cfg.get('apiKey','').strip()
-    if not key:raise HTTPException(400,'Chưa nhập khóa API Gemini hoặc OpenAI trong Cài đặt.')
+    if prov!='ollama' and not key:raise HTTPException(400,'Chưa nhập khóa API hoặc chưa chọn Ollama (không cần API) trong Cài đặt.')
     body=await request.json()
     prompt=str(body.get('prompt','')).strip()
     task=str(body.get('task','lyrics'))
@@ -73,8 +76,14 @@ async def ai_assist(request:Request):
     )
     user_msg=f"Tác vụ: {task}. Yêu cầu: {prompt}"
     try:
-        async with httpx.AsyncClient(timeout=30) as client:
-            if cfg.get('provider')=='openai':
+        async with httpx.AsyncClient(timeout=45) as client:
+            if prov=='ollama':
+                r=await client.post('http://127.0.0.1:11434/api/chat',
+                    json={'model':cfg.get('model','qwen2.5:3b'),'format':'json','stream':False,
+                          'messages':[{'role':'system','content':sys_msg},{'role':'user','content':user_msg}]})
+                if r.status_code>=400:raise HTTPException(502,f'Ollama lỗi {r.status_code}: {r.text[:160]}')
+                txt=r.json()['message']['content']
+            elif prov=='openai':
                 r=await client.post('https://api.openai.com/v1/chat/completions',
                     headers={'Authorization':f'Bearer {key}'},
                     json={'model':cfg.get('model','gpt-4o-mini'),'response_format':{'type':'json_object'},
