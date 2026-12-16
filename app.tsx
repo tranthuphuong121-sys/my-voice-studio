@@ -2315,7 +2315,7 @@ async function saveAiConfig() {
   alert(aiCfg.configured ? "Đã lưu khóa AI thành công!" : "Chưa có khóa API.");
   draw();
 }
-async function askAiAssistant(task: string, promptText: string) {
+async function askAiAssistant(task: string, promptText: string, context = "") {
   let t = promptText.trim();
   if (!t) throw Error("Hãy nhập yêu cầu cho Trợ lý AI.");
   busy = "Trợ lý AI đang sáng tác & gợi ý…";
@@ -2323,7 +2323,7 @@ async function askAiAssistant(task: string, promptText: string) {
   let r = await studioFetch("/ai/assist", {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Studio": "local" },
-    body: JSON.stringify({ task, prompt: t }),
+    body: JSON.stringify({ task, prompt: t, context }),
   });
   if (!r.ok) throw Error((await r.text()).slice(0, 240));
   return await r.json();
@@ -4652,6 +4652,8 @@ function Phone() {
 }
 
 import { arrange, styles } from "./arrange";
+let sunoLyrics = "Mẹ yêu các con rất nhiều",
+  sunoStyle = "Ballad dịu dàng, piano và guitar mộc";
 function composerPanel() {
   const c = (j.composer ??= {
     lyrics: "",
@@ -4718,8 +4720,170 @@ function composerPanel() {
     update();
     await play(blob);
   }
+  async function sunoCompose() {
+    if (!sunoLyrics.trim()) throw Error("Hãy nhập lời bài hát bất kỳ.");
+    if (!sunoStyle.trim()) throw Error("Hãy nhập phong cách nhạc bạn thích.");
+    let res = await askAiAssistant(
+      "suno",
+      `Sáng tác giai điệu và phối khí theo phong cách: ${sunoStyle}`,
+      sunoLyrics.trim(),
+    );
+    let st =
+      typeof res.style === "number" && res.style >= 0 && res.style < styles.length
+        ? res.style
+        : c.style;
+    let bpm =
+      typeof res.bpm === "number"
+        ? Math.max(65, Math.min(170, Math.round(res.bpm)))
+        : styles[st][2];
+    c.style = st;
+    c.bpm = bpm;
+    if (res.caption) c.extra = String(res.caption).slice(0, 350);
+    c.lyrics = sunoLyrics.trim();
+    if (online) {
+      await create();
+      return;
+    }
+    let m = (j.melody ??= {
+      id: "",
+      style: st,
+      bpm,
+      level: 85,
+      depth: 12,
+      rows: [],
+      lyrics: "",
+      saved: [],
+    });
+    m.style = st;
+    m.bpm = bpm;
+    m.lyrics = sunoLyrics.trim();
+    let words = sunoLyrics
+      .trim()
+      .split(/\s+/)
+      .map((w) => w.replace(/^[.,!?;:"'()]+|[.,!?;:"'()]+$/g, ""))
+      .filter(Boolean);
+    let notesArr = Array.isArray(res.notes) && res.notes.length ? res.notes : [60, 62, 64, 67];
+    let dursArr = Array.isArray(res.durations) && res.durations.length ? res.durations : [1];
+    let samplesList = p.samples.filter(
+      (s) => !s.source.startsWith("Nhạc") && s.end - s.start <= 30,
+    );
+    let findSample = (w) =>
+      samplesList.find((s) => key(s.name) === key(w)) || samplesList[0];
+    if (!samplesList.length) {
+      let beatOnly = wav(
+        arrange(
+          words.map((_, i) => ({
+            note: Math.max(48, Math.min(76, Number(notesArr[i % notesArr.length]) || 60)),
+            duration: Math.max(0.5, Math.min(2, Number(dursArr[i % dursArr.length]) || 1)),
+          })),
+          bpm,
+          st,
+        ),
+      );
+      let a = songAsset(beatOnly, "Nhạc kiểu Suno · " + sunoStyle.slice(0, 28), 8);
+      p.samples.unshift(a);
+      update();
+      await play(beatOnly);
+      return;
+    }
+    let builtRows = words.map((w, i) => ({
+      name: w,
+      sampleId: findSample(w)?.id || "",
+      note: Math.max(48, Math.min(76, Number(notesArr[i % notesArr.length]) || 60)),
+      duration: Math.max(0.5, Math.min(2, Number(dursArr[i % dursArr.length]) || 1)),
+    }));
+    m.rows = builtRows;
+    let parts: Float32Array[] = [],
+      score: any[] = [],
+      total = 0;
+    for (let r of builtRows) {
+      let s = samplesList.find((x) => x.id === r.sampleId);
+      if (!s) continue;
+      let seg = (await decode(s.blob)).slice(
+        Math.round(s.start * rate),
+        Math.round(s.end * rate),
+      );
+      parts.push(seg);
+      score.push({
+        name: r.name,
+        start: total / rate,
+        end: (total + seg.length) / rate,
+        note: r.note,
+        duration: r.duration,
+      });
+      total += seg.length;
+    }
+    let joined = new Float32Array(total),
+      pos = 0;
+    for (let pt of parts) {
+      joined.set(pt, pos);
+      pos += pt.length;
+    }
+    let outSong = await offlineSong(joined, { ...m, rows: score });
+    melodyPreview = { project: j, score: JSON.stringify(m), ...outSong };
+    await remix(melodyPreview, m);
+    let mixA = songAsset(
+      melodyPreview.mix,
+      "Suno · " + sunoStyle.slice(0, 28),
+      8,
+    );
+    mixA.source = "Nhạc · Suno AI";
+    p.samples.unshift(mixA);
+    update();
+    await play(melodyPreview.mix);
+  }
   return (
     <section className="readpanel">
+      <small>SÁNG TÁC NHẠC THEO PHONG CÁCH · KIỂU SUNO</small>
+      <h2>Tạo nhạc từ lời & phong cách bất kỳ</h2>
+      <p>
+        Nhập lời bất kỳ và mô tả phong cách bạn thích (vd: Bolero trữ tình, Rap
+        sôi động, Rock mạnh mẽ, Lofi buồn, EDM Remix…).
+      </p>
+      <textarea
+        aria-label="Lời bài hát Suno"
+        rows={3}
+        placeholder="Nhập lời bài hát bất kỳ…"
+        value={sunoLyrics}
+        onChange={(e) => {
+          sunoLyrics = e.target.value;
+          draw();
+        }}
+      />
+      <input
+        className="wide"
+        aria-label="Phong cách nhạc muốn tạo"
+        placeholder="Nhập phong cách nhạc (vd: Bolero, Rap, Rock, EDM, Lofi, Acoustic…)"
+        value={sunoStyle}
+        onChange={(e) => {
+          sunoStyle = e.target.value;
+          draw();
+        }}
+      />
+      <div>
+        {[
+          "Bolero trữ tình",
+          "Vpop trẻ trung",
+          "Rap / Hip-hop sôi động",
+          "Lofi chill buồn",
+          "EDM Dance bùng nổ",
+          "Acoustic guitar mộc",
+        ].map((preset) => (
+          <button
+            key={preset}
+            onClick={() => {
+              sunoStyle = preset;
+              draw();
+            }}
+          >
+            {preset}
+          </button>
+        ))}
+      </div>
+      <button className="primary" onClick={() => job(sunoCompose)}>
+        ✨ Tạo nhạc kiểu Suno ngay
+      </button>
+      <hr />
       <small>PHỐI KHÍ · 8 PHONG CÁCH</small>
       <h2>Chọn màu nhạc</h2>
       <div className="genres">
