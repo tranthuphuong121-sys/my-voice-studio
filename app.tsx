@@ -4737,7 +4737,12 @@ function Phone() {
 
 import { arrange, styles } from "./arrange";
 let sunoLyrics = "Mẹ yêu các con rất nhiều",
-  sunoStyle = "Ballad dịu dàng, piano và guitar mộc";
+  sunoStyle = "Ballad dịu dàng, piano và guitar mộc",
+  sunoResult: { title: string; blob: Blob; url: string; info: string } | null = null;
+function setSunoResult(title: string, blob: Blob, info: string) {
+  if (sunoResult?.url) URL.revokeObjectURL(sunoResult.url);
+  sunoResult = { title, blob, url: URL.createObjectURL(blob), info };
+}
 function composerPanel() {
   const c = (j.composer ??= {
     lyrics: "",
@@ -4870,8 +4875,9 @@ function composerPanel() {
       );
       let a = songAsset(beatOnly, "Nhạc kiểu Suno · " + sunoStyle.slice(0, 28), 8);
       p.samples.unshift(a);
+      setSunoResult(a.name, beatOnly, `${styles[st][0]} · ${bpm} BPM (Nhạc nền)`);
       update();
-      await play(beatOnly);
+      await play(beatOnly).catch(() => {});
       return;
     }
     let builtRows = words.map((w, i) => ({
@@ -4917,8 +4923,9 @@ function composerPanel() {
     );
     mixA.source = "Nhạc · Suno AI";
     p.samples.unshift(mixA);
+    setSunoResult(mixA.name, melodyPreview.mix, `${styles[st][0]} · ${bpm} BPM · ${builtRows.length} chữ`);
     update();
-    await play(melodyPreview.mix);
+    await play(melodyPreview.mix).catch(() => {});
   }
   return (
     <section className="readpanel">
@@ -4971,6 +4978,24 @@ function composerPanel() {
       <button className="primary" onClick={() => job(sunoCompose)}>
         ✨ Tạo nhạc kiểu Suno ngay
       </button>
+      {sunoResult && (
+        <div>
+          <p>
+            <b>Đã tạo xong: {sunoResult.title}</b> ({sunoResult.info})
+          </p>
+          <audio controls src={sunoResult.url} style={{ width: "100%" }} />
+          <div>
+            <button
+              onClick={() =>
+                download(sunoResult!.blob, sunoResult!.title + ".wav")
+              }
+            >
+              Tải bài hát WAV
+            </button>
+            <button onClick={() => go(3)}>Xem trong Kho âm thanh</button>
+          </div>
+        </div>
+      )}
       <hr />
       <small>PHỐI KHÍ · 8 PHONG CÁCH</small>
       <h2>Chọn màu nhạc</h2>
