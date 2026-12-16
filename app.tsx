@@ -73,6 +73,11 @@ let db,
   auto = true,
   autoEmotions = true,
   count = false,
+  karaoke = false,
+  karaokeBeat: Blob | null = null,
+  karaokeBeatName = "",
+  karaokePlayer = new Audio(),
+  karaokeUrl = "",
   queue = [],
   draft: any,
   rec: any,
@@ -339,6 +344,11 @@ function closeMic() {
   stream?.getTracks().forEach((t) => t.stop());
   ctx?.close();
   ctx = null;
+  karaokePlayer.pause();
+  if (karaokeUrl) {
+    URL.revokeObjectURL(karaokeUrl);
+    karaokeUrl = "";
+  }
   mode = "";
   draw();
 }
@@ -436,6 +446,12 @@ async function record() {
       alert("Ghi âm bị gián đoạn. Hãy kiểm tra micro.");
     };
     rec.start(500);
+    if (karaoke && karaokeBeat) {
+      if (karaokeUrl) URL.revokeObjectURL(karaokeUrl);
+      karaokePlayer.src = karaokeUrl = URL.createObjectURL(karaokeBeat);
+      karaokePlayer.currentTime = 0;
+      void karaokePlayer.play().catch(() => {});
+    }
     mode = "Đang thu";
     draw();
   } catch (e: any) {
@@ -452,12 +468,65 @@ function next() {
   word = queue[0] || "";
   update();
 }
+async function saveAllCuts() {
+  if (!base || !cuts.length) return;
+  let pcm = await decode(base.blob),
+    saved = 0;
+  for (let a of cuts) {
+    if (!a.name.trim() || a.end <= a.start) continue;
+    let x = pcm.slice(a.start * rate, a.end * rate);
+    p.samples.unshift({
+      id: uid(),
+      parent: base.id,
+      blob: wav(x),
+      name: a.name.trim(),
+      mood: base.mood,
+      time: Date.now(),
+      source: "Cắt · " + base.source,
+      ...inspect(x),
+    });
+    saved++;
+  }
+  cuts = [];
+  base = null;
+  if (saved) update();
+}
+async function splitKaraoke(a) {
+  let targetWords = (word || "").trim().split(/\s+/).filter(Boolean);
+  if (ai) {
+    await api("words", a);
+    if (
+      cuts.length &&
+      targetWords.length &&
+      cuts.length === targetWords.length
+    ) {
+      cuts = cuts.map((c, i) => ({ ...c, name: targetWords[i] }));
+      draw();
+    }
+  } else {
+    let r = gaps(await decode(a.blob), word || a.name);
+    if (!r.length)
+      throw Error(
+        "Chưa kết nối máy chủ AI và không tìm thấy khoảng nghỉ rõ để tách chữ.",
+      );
+    base = a;
+    cuts = r;
+    page = 3;
+    draw();
+  }
+}
 function accept() {
   if (!key(word)) return alert("Nhập nội dung bản ghi.");
-  let a = { ...draft, name: word.trim(), mood };
+  let a = {
+    ...draft,
+    name: karaoke ? word.trim().slice(0, 60) : word.trim(),
+    mood,
+    source: karaoke ? "Karaoke" : draft.source,
+  };
   attachNew(a);
   p.samples.unshift(a);
   const generated = a.source.includes("AI");
+  const isKaraoke = karaoke && !generated;
   draft = null;
   if (generated) {
     if (key(a.name) === key(j.text)) {
@@ -466,9 +535,10 @@ function accept() {
       selected = 0;
     }
     page = 4;
-  } else if (auto) next();
+  } else if (auto && !isKaraoke) next();
   update();
-  if (autoEmotions && !generated) void expandEmotions(a);
+  if (isKaraoke) void job(() => splitKaraoke(a));
+  else if (autoEmotions && !generated) void expandEmotions(a);
 }
 function note(n) {
   return (
@@ -947,12 +1017,19 @@ function show() {
               {mode || (draft ? "Nghe và duyệt" : "Sẵn sàng thu")}
             </small>
           </div>
-          <p className="caps">NỘI DUNG CẦN ĐỌC</p>
+          <p className="caps">
+            {karaoke ? "LỜI BÀI HÁT KARAOKE (HÁT LIÊN TỤC)" : "NỘI DUNG CẦN ĐỌC"}
+          </p>
           <textarea
             aria-label="Nội dung cần đọc"
             disabled={!!mode}
-            className={word.length > 14 ? "long" : "short"}
-            placeholder="Nhập câu của bạn"
+            className={word.length > 14 || karaoke ? "long" : "short"}
+            rows={karaoke ? 4 : 2}
+            placeholder={
+              karaoke
+                ? "Nhập lời bài hát để hát liên tục (mỗi câu một dòng)…"
+                : "Nhập câu của bạn"
+            }
             value={word}
             onChange={(e) => {
               word = e.target.value;
@@ -960,6 +1037,20 @@ function show() {
             }}
             onBlur={() => save()}
           />
+          {karaoke && (
+            <div className="row between">
+              <small>
+                {karaokeBeatName
+                  ? "Nhạc nền: " + karaokeBeatName
+                  : "Nhạc nền karaoke (đeo tai nghe, tùy chọn)"}
+              </small>
+              {pick("Chọn nhạc nền", "audio/*", (f) => {
+                karaokeBeat = f;
+                karaokeBeatName = f.name;
+                draw();
+              })}
+            </div>
+          )}
           <select
             value={mood}
             onChange={(e) => {
@@ -1047,7 +1138,7 @@ function show() {
                 {review(draft)}
                 <button className="primary" onClick={accept}>
                   <Check />
-                  Lưu mẫu
+                  {karaoke ? "Lưu & tách từng chữ" : "Lưu mẫu"}
                 </button>
                 <button
                   onClick={() => {
@@ -1162,6 +1253,18 @@ function show() {
               />{" "}
               Tự đẩy các cung bậc cảm xúc
             </label>
+            <br />
+            <label>
+              <input
+                type="checkbox"
+                checked={karaoke}
+                onChange={() => {
+                  karaoke = !karaoke;
+                  draw();
+                }}
+              />{" "}
+              Hát liên tục (Karaoke · tách từng chữ)
+            </label>
           </section>
         </div>
       </div>
@@ -1189,6 +1292,11 @@ function show() {
               Kiểm tra tên và mốc từng đoạn. Khi tách bằng khoảng nghỉ, tên chỉ
               được gán theo thứ tự chữ. Mốc nhận dạng chỉ là ước lượng.
             </p>
+            {cuts.length > 0 && (
+              <button className="primary" onClick={() => job(saveAllCuts)}>
+                Lưu tất cả ({cuts.length} chữ)
+              </button>
+            )}
             {cuts.map((a, i) => (
               <div key={i}>
                 <input
