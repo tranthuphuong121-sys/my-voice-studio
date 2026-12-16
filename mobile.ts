@@ -6,6 +6,7 @@ let secret: CryptoKey | null = null;
 export function disconnect() {
   host = "";
   secret = null;
+  try { sessionStorage.removeItem("mvs_pair"); } catch {}
 }
 export async function pair(ip: string, code: string) {
   const parts = ip.trim().split(".").map(Number);
@@ -50,7 +51,18 @@ export async function pair(ip: string, code: string) {
     throw Error("Máy tính chưa cài đủ thư viện. Chạy WiFi.bat.");
   host = addr;
   secret = k;
+  try { sessionStorage.setItem("mvs_pair", JSON.stringify({ ip: addr, code: raw })); } catch {}
   return info;
+}
+export async function restorePair() {
+  if (!mobile || host) return null;
+  try {
+    let saved = JSON.parse(sessionStorage.getItem("mvs_pair") || "null");
+    if (saved?.ip && saved?.code) return await pair(saved.ip, saved.code);
+  } catch {
+    disconnect();
+  }
+  return null;
 }
 async function exchange(
   ip: string,

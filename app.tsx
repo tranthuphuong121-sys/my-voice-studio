@@ -3,6 +3,7 @@ import {
   mobile,
   host,
   pair,
+  restorePair,
   disconnect,
   studioFetch,
   saveAndroid,
@@ -2472,6 +2473,15 @@ req.onsuccess = () => {
         " MB";
       draw();
     });
+    if (mobile) {
+      void restorePair().then((info) => {
+        if (!info) return;
+        ai = !!info.ready;
+        musicReady = !!info.music;
+        applyRemoteVersion(info.version, " (khớp PC)");
+        draw();
+      });
+    }
     if (!mobile) void checkLatestVersion();
     if (!mobile) void loadAiConfig();
     if (!mobile && location.hostname === "127.0.0.1")
@@ -2550,9 +2560,25 @@ async function syncFromPC(ask = true) {
   if (ask && !confirm("Đã kết nối PC! Đồng bộ hồ sơ và giọng thu từ máy tính sang điện thoại?"))
     return;
   let empty = data.people.length === 1 && !data.people[0].samples.length;
-  let added = mayUnpack(bytes, empty ? [] : data.people);
-  if (empty) data.people = added;
-  else data.people.unshift(...added);
+  let incoming = mayUnpack(bytes, []);
+  if (empty) {
+    data.people = incoming;
+  } else {
+    for (let inc of incoming) {
+      let cur = data.people.find((x) => key(x.name) === key(inc.name));
+      if (!cur) {
+        data.people.push(inc);
+      } else {
+        let have = new Set(
+          cur.samples.map((s) => key(s.name) + "|" + s.mood + "|" + s.time),
+        );
+        for (let s of inc.samples)
+          if (!have.has(key(s.name) + "|" + s.mood + "|" + s.time))
+            cur.samples.push(s);
+        cur.list = [...new Set([...cur.list, ...inc.list])];
+      }
+    }
+  }
   change();
   update();
 }
@@ -4528,9 +4554,16 @@ function Phone() {
       setPin("");
       toggle(false);
       melodyPreview = null;
-      await syncFromPC(true);
-      if (info.version && cmpVer(info.version, APP_VERSION) > 0)
-        await syncUI(true);
+      try {
+        await syncFromPC(true);
+      } catch (se: any) {
+        alert("Đã kết nối PC, nhưng chưa đồng bộ được kho: " + (se?.message || ""));
+      }
+      if (info.version && cmpVer(info.version, APP_VERSION) > 0) {
+        try {
+          await syncUI(true);
+        } catch {}
+      }
     } catch (e) {
       alert(e.message);
     } finally {
