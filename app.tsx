@@ -4937,7 +4937,27 @@ function composerPanel() {
           }));
           if (wRows.length) {
             m.rows = wRows;
-            let outSong = await offlineSong(spkPcm, { ...m, rows: wRows });
+            let outSong: any;
+            if (musicReady) {
+              let mf = new FormData();
+              mf.append("audio", wav(spkPcm), "speech.wav");
+              mf.append("score", JSON.stringify({ ...m, rows: wRows }));
+              let mr = await studioFetch("/melody/render", {
+                method: "POST",
+                headers: { "X-Studio": "local" },
+                body: mf,
+              });
+              if (mr.ok) {
+                let z = unzipSync(new Uint8Array(await mr.arrayBuffer()));
+                outSong = {
+                  vocal: new Blob([z["vocal.wav"] as any], { type: "audio/wav" }),
+                  backing: new Blob([z["backing.wav"] as any], { type: "audio/wav" }),
+                  mix: new Blob([z["mix.wav"] as any], { type: "audio/wav" }),
+                  report: JSON.parse(strFromU8(z["notes.json"])),
+                };
+              }
+            }
+            if (!outSong) outSong = await offlineSong(spkPcm, { ...m, rows: wRows });
             melodyPreview = { project: j, score: JSON.stringify(m), ...outSong };
             await remix(melodyPreview, m);
             let mixDur =
